@@ -125,6 +125,6 @@ final class YSGivemePlugin {
 	}
 
 	public function get_version(): string {
-		return defined( 'YS_GIVEME_EINVOICE_VERSION' ) ? YS_GIVEME_EINVOICE_VERSION : '0.1.0';
+		return defined( 'YS_GIVEME_EINVOICE_VERSION' ) ? YS_GIVEME_EINVOICE_VERSION : '0.1.1';
 	}
 }

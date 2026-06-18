@@ -203,7 +203,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			? $client->issue_b2b( $payload )
 			: $client->issue_b2c( $payload );
 
-		return $this->normalize_issue_response( $response );
+		return $this->normalize_issue_response( $response, $client );
 	}
 
 	/**
@@ -538,13 +538,30 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 		return $map[ $local ] ?? '';
 	}
 
-	private function normalize_issue_response( YSGivemeApiResponse $response ): array {
+	private function normalize_issue_response( YSGivemeApiResponse $response, ?YSGivemeApiClient $client = null ): array {
 		if ( $response->success() && '' !== $response->invoice_number() ) {
+			$invoice_number = $response->invoice_number();
+			$raw            = $response->to_array();
+			$random_code    = $this->extract_random_code( $response );
+
+			if ( '' === $random_code && null !== $client ) {
+				$query_response = $client->query( $invoice_number );
+				if ( $query_response->success() ) {
+					$query_raw   = $query_response->to_array();
+					$query_code  = $this->extract_random_code( $query_response );
+					$random_code = '' !== $query_code ? $query_code : $random_code;
+					$raw         = [
+						'issue' => $raw,
+						'query' => $query_raw,
+					];
+				}
+			}
+
 			return [
 				'success'        => true,
-				'invoice_number' => $response->invoice_number(),
-				'random_code'    => $response->get( 'randomCode', $response->get( 'random_code', $response->get( 'RandomNumber', '' ) ) ),
-				'raw'            => $response->to_array(),
+				'invoice_number' => $invoice_number,
+				'random_code'    => $random_code,
+				'raw'            => $raw,
 				'error'          => null,
 			];
 		}
@@ -556,6 +573,10 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			'raw'            => $response->to_array(),
 			'error'          => YSGivemeErrorCodes::translate( $response->status(), $response->message() ),
 		];
+	}
+
+	private function extract_random_code( YSGivemeApiResponse $response ): string {
+		return $response->get( 'randomCode', $response->get( 'random_code', $response->get( 'RandomNumber', '' ) ) );
 	}
 
 	private function map_query_status( YSGivemeApiResponse $response ): string {
