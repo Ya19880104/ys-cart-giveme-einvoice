@@ -3,7 +3,7 @@
  * Plugin Name: YS CART Giveme E-Invoice
  * Plugin URI: https://github.com/Ya19880104/ys-cart-giveme-einvoice
  * Description: Independent Giveme electronic invoice provider addon for YS CART.
- * Version: 0.1.1
+ * Version: 0.1.2
  * Author: YANGSHEEP DESIGN
  * Author URI: https://yangsheep.com.tw
  * Text Domain: ys-cart-giveme-einvoice
@@ -19,7 +19,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'YS_GIVEME_EINVOICE_VERSION', '0.1.1' );
+define( 'YS_GIVEME_EINVOICE_VERSION', '0.1.2' );
 define( 'YS_GIVEME_EINVOICE_FILE', __FILE__ );
 define( 'YS_GIVEME_EINVOICE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'YS_GIVEME_EINVOICE_URL', plugin_dir_url( __FILE__ ) );
