@@ -1,6 +1,6 @@
 <?php
 /**
- * Giveme API error normalization.
+ * 把 Giveme 的失敗回覆寫成店家看得懂的原因和下一步。
  *
  * @package YangSheep\GivemeEInvoice\Support
  */
@@ -11,24 +11,44 @@ defined( 'ABSPATH' ) || exit;
 
 final class YSGivemeErrorCodes {
 
-	public static function translate( string $status, string $message = '' ): string {
-		$status  = trim( $status );
-		$message = trim( $message );
+	/**
+	 * 設定問題：改好以前，再送也不會成功。Giveme 只回一句文字、沒有代碼，所以看文字分辨；載具和條碼的帳號密碼不算。
+	 *
+	 * @var array<string,string> Giveme 回覆的文字 => 原因和下一步。
+	 */
+	private const SETUP_PROBLEMS = [
+		'/白名[單单]|whitelist|(?<![a-z])ip(?![a-z])/iu' => '網站主機的 IP 還沒有加入 Giveme 的白名單。請聯絡 Giveme 把主機 IP 加進去',
+		'/[簽签][章名]|(?<![a-z])sign/iu' => '簽章不正確，通常是帳號或密碼填錯。請到 Giveme 設定頁重新填寫並儲存',
+		'/^(?!.*(?:載具|條碼|會員)).*(?:[帳账帐][號号]|密[碼码]|password|idno|uncode)/iu' => '統一編號、帳號或密碼不正確。請到 Giveme 設定頁改好並儲存',
+	];
 
-		if ( '' !== $message ) {
-			return '' !== $status ? sprintf( 'Giveme API %s: %s', $status, $message ) : $message;
+	/** Giveme 明確說失敗時的說明；認不出的照 Giveme 的原文。$action 是「開立」「作廢」或「查詢」。 */
+	public static function rejected( string $message, string $action ): string {
+		if ( '' === $message ) {
+			return "Giveme 沒有接受這次{$action}，也沒有回覆原因。請到 Giveme 後台查看，或聯絡 Giveme。";
 		}
 
-		switch ( $status ) {
-			case 'network_error':
-				return 'Giveme API network error.';
-			case 'parse_error':
-				return 'Giveme API returned an invalid response.';
-			case '':
-				return 'Giveme API request failed.';
-			default:
-				return 'Giveme API error: ' . $status;
+		$problem = self::setup_problem( $message );
+
+		return "Giveme 沒有接受這次{$action}：" . ( null === $problem ? $message : "{$problem}，再回到這張訂單按一次{$action}。" );
+	}
+
+	public static function is_setup_problem( string $message ): bool {
+		return null !== self::setup_problem( $message );
+	}
+
+	public static function not_configured( string $action ): string {
+		return "還沒有填好 Giveme 的統一編號、帳號和密碼。請到 Giveme 設定頁填好並儲存，再回到這張訂單按一次{$action}。";
+	}
+
+	private static function setup_problem( string $message ): ?string {
+		foreach ( self::SETUP_PROBLEMS as $pattern => $problem ) {
+			if ( 1 === preg_match( $pattern, $message ) ) {
+				return $problem;
+			}
 		}
+
+		return null;
 	}
 
 	private function __construct() {}

@@ -75,7 +75,7 @@ final class YSGivemeApiResponse {
 			}
 		}
 
-		return $this->success() ? '' : 'Giveme API request failed.';
+		return '';
 	}
 
 	public function invoice_number(): string {

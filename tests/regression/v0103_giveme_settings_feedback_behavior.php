@@ -153,6 +153,9 @@ foreach ( [ '新核心' => $core, '舊核心' => $fallback ] as $name => $dir ) 
 	$row = $render( $dir, 'provider-configured', [] )->query( '//form//button[@type="submit" and contains(.,"儲存設定")]/parent::div[' . $has( 'd-flex' ) . ' and not(' . $has( 'flex-column' ) . ') and not(' . $has( 'vstack' ) . ')]' );
 	$check( "{$name}：儲存鈕放在水平列裡，不會被拉成整列寬", 1, $row->length );
 }
+foreach ( [ '新核心' => $core, '舊核心' => $fallback ] as $name => $dir ) {
+	$check( "{$name}：帳號那一區直接看得到灰字，寫明要先請 Giveme 把主機 IP 加入白名單", 1, $render( $dir, 'provider-configured', [] )->query( '//*[' . $has( 'form-text' ) . ' or ' . $has( 'ysca-field__hint' ) . '][contains(.,"使用前要請 Giveme 把網站主機的 IP 加入白名單。")]' )->length );
+}
 $check( '舊核心存檔成功：照舊提示框', [ 'boxes' => [ SAVED_TEXT ] ] + $none, $view( $render( $fallback, 'provider-configured', $saved ) ) );
 $check( '舊核心沒有完整儲存：照舊提示框', [ 'boxes' => [ FAILED_TEXT ] ] + $none, $view( $render( $fallback, 'provider-configured', $failed ) ) );
 $check( '舊核心密碼解不開：照舊提示框', [ 'boxes' => [ PASSWORD_TEXT ] ] + $none, $view( $render( $fallback, 'decrypt-failed', [] ) ) );

@@ -391,6 +391,8 @@ namespace {
 		'寫成功但沒有發票號碼' => $reply( '{"success":"true"}' ),
 	];
 	$rejected = $reply( '{"success":"false","msg":"字軌已用完"}' );
+	$ip_text  = '：網站主機的 IP 還沒有加入 Giveme 的白名單。請聯絡 Giveme 把主機 IP 加進去，再回到這張訂單按一次';
+	$ip_reply = $reply( '{"msg":"IP不在白名單!IP:203.0.113.10","success":"false"}' );
 
 	if ( ! $exact ) {
 		// ── H：沒有自動介面的 YS CART ──
@@ -426,6 +428,18 @@ namespace {
 	$check( 'A6 Giveme 明確說失敗：寫下原因', [ [ 'issue' => true ], [ 'failed' ], true ], [ $event( 'pending', 'processing' ), $column( 'status' ), str_contains( $column( 'error_message' )[0] ?? '', '字軌已用完' ) ] );
 	$press();
 	$check( 'A7 Giveme 明確說失敗：店家可以再按', [ [ 'addB2C', 'addB2C' ], [ 'failed', 'issued' ] ], [ $sent(), $column( 'status' ) ] );
+	foreach ( [ '主機 IP 不在白名單' => [ $ip_reply, "Giveme 沒有接受這次開立{$ip_text}開立。" ], '其他原因' => [ $rejected, 'Giveme 沒有接受這次開立：字軌已用完' ] ] as $name => [ $answer, $explained ] ) {
+		$start();
+		$GLOBALS['giveme_replies'] = [ $answer ];
+		$event( 'pending', 'processing' );
+		$check( "A9 Giveme 拒絕自動開立（{$name}）：寫原因和下一步", true, str_contains( $column( 'error_message' )[0] ?? '', $explained ) );
+		$replayed = $again();
+		$cron();
+		$event( 'processing', 'completed' );
+		$cron();
+		$check( "A10 Giveme 拒絕自動開立（{$name}）：事件重送、排程、訂單完成都不再送，也不多寫紀錄", [ true, [ 'addB2C' ], [ 'failed' ] ], [ $replayed, $sent(), $column( 'status' ) ] );
+		$check( "A11 Giveme 拒絕自動開立（{$name}）：店家改好再按就開立", [ true, [ 'failed', 'issued' ] ], [ $press()['success'], $column( 'status' ) ] );
+	}
 	$start( [], [ 501 => '1' ], [ 'mode' => 'manual' ] );
 	$check( 'A8 發票設定是手動開立：付款後不送', [ [], [] ], [ $event( 'pending', 'processing' ), $sent() ] );
 
@@ -440,6 +454,11 @@ namespace {
 		$check( "B2 {$name}：事件重送、訂單完成、排程都不再送，也不多寫紀錄", [ true, [ 'issue' => true ], [ 'addB2C' ], [ 'failed' ] ], [ $replayed, $later, $sent(), $column( 'status' ) ] );
 		$check( "B3 {$name}：店家查過再按一次才再送", [ true, [ 'failed', 'issued' ] ], [ $press()['success'], $column( 'status' ) ] );
 	}
+
+	$start();
+	$GLOBALS['giveme_replies'] = [ $unclear['不是 UTF-8'] ];
+	$event( 'pending', 'processing' );
+	$check( 'B4 不是 UTF-8 的回應：留在發票紀錄裡，查得到', true, str_contains( $column( 'raw_response' )[0] ?? '', 'parse_error' ) );
 
 	// ── C：手動開立留下的紀錄 ──
 	foreach ( [ '逾時' => $unclear['逾時'], '寫成功但沒有發票號碼' => $unclear['寫成功但沒有發票號碼'] ] as $name => $answer ) {
@@ -533,8 +552,12 @@ namespace {
 	$check( 'F1 取消訂單自動作廢', [ [ 'void' => true ], [ 'cancelInvoice' ], 'AB12345678', [ 'voided' ] ], [ $event( 'processing', 'cancelled' ), $sent(), $GLOBALS['giveme_sent'][0][1]['code'] ?? null, $column( 'status' ) ] );
 	$issued();
 	$GLOBALS['giveme_replies'] = [ $rejected ];
-	$check( 'F2 Giveme 明確說不能作廢：維持已開立', [ [ 'void' => true ], [ 'issued' ], true ], [ $event( 'processing', 'cancelled' ), $column( 'status' ), str_contains( $column( 'error_message' )[0] ?? '', '字軌已用完' ) ] );
+	$check( 'F2 Giveme 明確說不能作廢：維持已開立', [ [ 'void' => true ], [ 'issued' ], true ], [ $event( 'processing', 'cancelled' ), $column( 'status' ), str_contains( $column( 'error_message' )[0] ?? '', 'Giveme 沒有接受這次作廢：字軌已用完' ) ] );
 	$check( 'F3 Giveme 明確說不能作廢：店家可以再按', [ true, [ 'voided' ] ], [ $press_off()['success'], $column( 'status' ) ] );
+	$issued();
+	$GLOBALS['giveme_replies'] = [ $ip_reply ];
+	$event( 'processing', 'cancelled' );
+	$check( 'F9 自動作廢時主機 IP 不在白名單：寫原因和下一步，店家改好再按就作廢', [ true, true, [ 'voided' ] ], [ str_contains( $column( 'error_message' )[0] ?? '', "Giveme 沒有接受這次作廢{$ip_text}作廢。" ), $press_off()['success'], $column( 'status' ) ] );
 	foreach ( array_diff_key( $unclear, [ '寫成功但沒有發票號碼' => 1 ] ) as $name => $answer ) {
 		$issued();
 		$GLOBALS['giveme_replies'] = [ $answer ];
