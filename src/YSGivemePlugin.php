@@ -28,6 +28,7 @@ final class YSGivemePlugin {
 		add_action( 'init', [ $this, 'load_textdomain' ], 0 );
 		add_filter( 'ys_ec_provider_manifests', [ $this, 'register_manifest' ], 10, 1 );
 		add_action( 'ys_ec_register_invoice_providers', [ $this, 'register_provider' ] );
+		add_action( 'ys_ec_invoice_failed', [ YSGivemeInvoiceProvider::class, 'stop_auto_retry' ], 10, 3 );
 		add_filter( 'ys_ec_invoice_provider_settings_url', [ $this, 'filter_invoice_provider_settings_url' ], 10, 3 );
 
 		if ( class_exists( YSGivemeAdmin::class ) ) {

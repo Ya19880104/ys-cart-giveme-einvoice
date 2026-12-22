@@ -1,0 +1,288 @@
+<?php
+/**
+ * 同一張訂單不會開出兩張發票：沒有收到 Giveme 明確結果的那一次，YS CART 每小時的排程不能自動再送。
+ *
+ * Giveme 的開立請求沒有訂單編號，平台認不出重複，所以「可能已經開立」的只能由店家查過再決定。
+ *
+ *   A  逾時、HTTP 錯誤、空回應、不是 JSON、沒有寫成功或失敗、寫成功卻沒有發票號碼：
+ *      告訴店家先到 Giveme 後台查；排程跑幾次都不再送。店家查過、自己再按一次才會再送。
+ *   B  送出途中中斷、留在開立中的，被每日清理改成失敗後，排程也不再送；舊版留下的失敗紀錄同理。
+ *   C  Giveme 明確說失敗的、還沒送出就因為資料庫出錯停下的，排程照舊重試。
+ *   D  課稅別不只一種、沒有送出的：排程不重試，發票紀錄不會越積越多。
+ *
+ * 不連資料庫、不上網：資料表、訂單、HTTP 是替身；發票管理器、發票列、排程、外掛的啟動檔和供應商都是真的。
+ *
+ * Run: php -n -d extension=mbstring tests/regression/v0103_giveme_no_double_issue_behavior.php <YS CART 3.0.5 以上的匯出夾>
+ */
+
+declare( strict_types=1 );
+
+namespace {
+	define( 'ABSPATH', __DIR__ . '/' );
+	define( 'YS_ECOMMERCE_TABLE_PREFIX', 'ys_ec_' );
+	define( 'YS_ECOMMERCE_VERSION', '3.0.5.1' );
+	define( 'YS_GIVEME_EINVOICE_DIR', dirname( __DIR__, 2 ) . '/' );
+	define( 'YS_GIVEME_EINVOICE_VERSION', 'test' );
+
+	$core = $argv[1] ?? '';
+	if ( '' === $core || ! is_file( $core . '/src/Cron/YSInvoiceCron.php' ) || ! function_exists( 'mb_strlen' ) ) {
+		fwrite( STDERR, "HOST_GATE: usage: php -n -d extension=mbstring v0103_giveme_no_double_issue_behavior.php <core export>\n" );
+		exit( 2 );
+	}
+
+	final class WP_Error {
+		public function __construct( private string $message ) {}
+		public function get_error_message(): string { return $this->message; }
+	}
+
+	final class GivemeTestStore {
+		public static function get_instance(): self { static $store; return $store ??= new self(); }
+		public function get_setting( string $key, mixed $default = null ): mixed {
+			return match ( $key ) { 'currency' => 'TWD', 'price_rounding' => 'ceil', default => $default };
+		}
+	}
+	class_alias( GivemeTestStore::class, 'YangSheep\Ecommerce\YSEcommerce' );
+
+	/** 資料庫替身：發票表真的存列，照查詢的條件找；商品表只有稅別。 */
+	final class GivemeTestWpdb {
+		public string $prefix = 'wp_';
+		public string $last_error = '';
+		public int $insert_id = 0;
+		/** @var array<int,array<string,mixed>> */
+		public array $invoices = [];
+		/** @var array<int,string> */
+		public array $product_taxes = [];
+		public bool $tax_read_fails = false;
+		public function prepare( string $sql, mixed ...$args ): string {
+			foreach ( $args as $arg ) {
+				$sql = (string) preg_replace( '/%[dsf]/', is_int( $arg ) ? (string) $arg : "'" . $arg . "'", $sql, 1 );
+			}
+			return $sql;
+		}
+		public function insert( string $table, array $row, mixed $format = null ): int {
+			$this->insert_id                    = count( $this->invoices ) + 1;
+			$this->invoices[ $this->insert_id ] = [ 'id' => $this->insert_id ] + $row;
+			return 1;
+		}
+		public function update( string $table, array $row, array $where, mixed ...$formats ): int {
+			$this->invoices[ $where['id'] ] = array_merge( $this->invoices[ $where['id'] ], $row );
+			return 1;
+		}
+		public function get_var( string $sql ): mixed { return str_contains( $sql, 'GET_LOCK' ) ? '1' : null; }
+		public function query( string $sql ): int { return 1; }
+		public function get_row( string $sql ): ?object { return $this->get_results( $sql )[0] ?? null; }
+		public function get_results( string $sql ): array {
+			$this->last_error = '';
+			if ( str_contains( $sql, 'FROM wp_ys_ec_products' ) ) {
+				if ( $this->tax_read_fails ) {
+					$this->last_error = 'synthetic read failure';
+					return [];
+				}
+				return array_map( static fn ( int $id, string $tax ): object => (object) [ 'id' => (string) $id, 'tax_type' => $tax ], array_keys( $this->product_taxes ), $this->product_taxes );
+			}
+			$rows = $this->invoices;
+			foreach ( [ '/\bid = (\d+)/' => 'id', '/order_id = (\d+)/' => 'order_id', "/status = '(\w+)'/" => 'status' ] as $pattern => $column ) {
+				if ( preg_match( $pattern, $sql, $match ) ) {
+					$rows = array_filter( $rows, static fn ( array $row ): bool => $match[1] === (string) $row[ $column ] );
+				}
+			}
+			if ( preg_match( '/retry_count < (\d+)/', $sql, $match ) ) {
+				$rows = array_filter( $rows, static fn ( array $row ): bool => $row['retry_count'] < (int) $match[1] );
+			}
+			if ( preg_match( "/created_at < '([^']+)'/", $sql, $match ) ) {
+				$rows = array_filter( $rows, static fn ( array $row ): bool => $row['created_at'] < $match[1] );
+			}
+			return array_map( static fn ( array $row ): object => (object) $row, array_values( str_contains( $sql, 'DESC' ) ? array_reverse( $rows ) : $rows ) );
+		}
+	}
+
+	$GLOBALS['giveme_hooks'] = [];
+	$GLOBALS['giveme_cron']  = false;
+	function add_action( string $hook, callable $callback, int $priority = 10, int $args = 1 ): bool { $GLOBALS['giveme_hooks'][ $hook ][] = [ $callback, $args ]; return true; }
+	function add_filter( string $hook, callable $callback, int $priority = 10, int $args = 1 ): bool { return add_action( $hook, $callback, $priority, $args ); }
+	function do_action( string $hook, mixed ...$args ): void {
+		foreach ( $GLOBALS['giveme_hooks'][ $hook ] ?? [] as [ $callback, $count ] ) {
+			$callback( ...array_slice( $args, 0, $count ) );
+		}
+	}
+	function apply_filters( string $hook, mixed $value, mixed ...$args ): mixed { return $value; }
+	function wp_doing_cron(): bool { return $GLOBALS['giveme_cron']; }
+	function get_transient( string $key ): mixed { return false; }
+	function set_transient( string $key, mixed $value, int $ttl = 0 ): bool { return true; }
+	function delete_transient( string $key ): bool { return true; }
+	function get_option( string $key, mixed $default = false ): mixed {
+		return match ( $key ) {
+			'ys_ec_giveme_enabled'  => '1',
+			'ys_ec_giveme_settings' => [ 'uncode' => '12345678', 'idno' => 'demo', 'password' => 'demo-pass', 'default_tax_type' => '0' ],
+			default                 => $default,
+		};
+	}
+	function __( string $text, string $domain = '' ): string { return $text; }
+	function current_time( string $type ): string { return '2026-12-22 12:00:00'; }
+	function wp_json_encode( mixed $value, int $flags = 0 ): string|false { return json_encode( $value, $flags ); }
+	function is_wp_error( mixed $value ): bool { return $value instanceof WP_Error; }
+	function wp_remote_retrieve_response_code( mixed $response ): int { return $response['code']; }
+	function wp_remote_retrieve_body( mixed $response ): string { return $response['body']; }
+	function wp_remote_post( string $url, array $args ): array|WP_Error {
+		++$GLOBALS['giveme_requests'];
+		return array_shift( $GLOBALS['giveme_replies'] ) ?? [ 'code' => 200, 'body' => '{"success":"true","code":"AB12345678","randomCode":"1234"}' ];
+	}
+}
+
+namespace YangSheep\Ecommerce\Models {
+	final class YSOrder {
+		public static ?object $order = null;
+		/** @var list<object> */
+		public static array $items = [];
+		public static function find( int $id ): ?object { return self::$order; }
+		public static function get_items( int $order_id ): array { return self::$items; }
+	}
+}
+
+namespace YangSheep\Ecommerce\Admin {
+	final class YSOrderAdmin { public static function log_order_event( mixed ...$args ): void {} }
+}
+
+namespace YangSheep\Ecommerce\Utils {
+	final class YSLogger { public static function __callStatic( string $name, array $args ): void {} }
+}
+
+namespace YangSheep\Ecommerce\Invoice {
+	final class YSInvoiceRegistry {
+		public static function get( string $id ): object { return new \YangSheep\GivemeEInvoice\Providers\YSGivemeInvoiceProvider(); }
+		public static function get_active(): object { return self::get( 'giveme' ); }
+		public static function get_active_for_order( int $order_id ): object { return self::get( 'giveme' ); }
+		public static function is_operable( string $id ): bool { return true; }
+	}
+}
+
+namespace {
+	use YangSheep\Ecommerce\Cron\YSInvoiceCron;
+	use YangSheep\Ecommerce\Invoice\YSInvoiceManager;
+	use YangSheep\Ecommerce\Models\YSInvoice;
+	use YangSheep\Ecommerce\Models\YSOrder;
+
+	require_once $core . '/tests/Support/src-autoload.php';
+	foreach ( [ 'Services/Order/YSOrderAmountDisplay', 'Services/Checkout/YSCheckoutTransactionFence', 'Invoice/YSInvoiceProviderInterface', 'Invoice/YSInvoiceExactEffectProviderInterface', 'Invoice/YSInvoiceManager', 'Models/YSInvoice', 'Cron/YSInvoiceCron' ] as $file ) {
+		require_once $core . '/src/' . $file . '.php';
+	}
+	require_once YS_GIVEME_EINVOICE_DIR . 'src/autoload.php';
+	\YangSheep\GivemeEInvoice\YSGivemePlugin::instance();
+
+	$pass  = 0;
+	$fail  = 0;
+	$check = static function ( string $label, mixed $expected, mixed $actual ) use ( &$pass, &$fail ): void {
+		$ok = $expected === $actual;
+		$ok ? ++$pass : ++$fail;
+		echo ( $ok ? 'PASS ' : 'FAIL ' ) . $label . ( $ok ? '' : ' expected=' . json_encode( $expected, JSON_UNESCAPED_UNICODE ) . ' got=' . json_encode( $actual, JSON_UNESCAPED_UNICODE ) ) . "\n";
+	};
+
+	// 一張 500 元的訂單；$taxes 是商品頁的稅別（1 應稅、3 免稅）。
+	$start = static function ( array $taxes = [ 501 => '1' ] ): GivemeTestWpdb {
+		$db                         = new GivemeTestWpdb();
+		$db->product_taxes          = $taxes;
+		$GLOBALS['wpdb']            = $db;
+		$GLOBALS['giveme_requests'] = 0;
+		$GLOBALS['giveme_replies']  = [];
+		$price                      = 500 / count( $taxes ) . '.00';
+		YSOrder::$items             = array_map( static fn ( int $id ): object => (object) [
+			'id' => (string) ( $id + 1000 ), 'order_id' => '7801', 'product_id' => (string) $id, 'variant_id' => null,
+			'product_title' => '商品' . $id, 'quantity' => '1', 'unit_price' => $price, 'line_total' => $price,
+			'discount_apportioned' => '0.00', 'coupon_apportioned' => '0.00', 'tier_apportioned' => '0.00', 'credit_apportioned' => '0.00',
+		], array_keys( $taxes ) );
+		YSOrder::$order             = (object) [
+			'id' => '7801', 'order_number' => 'YS7801', 'status' => 'processing', 'total' => '500.00', 'shipping_total' => '0.00', 'currency' => 'TWD',
+			'invoice_buyer_type' => 'personal', 'invoice_buyer_name' => '', 'billing_name' => '測試買家', 'billing_email' => 'buyer@example.test',
+			'invoice_tax_id' => '', 'invoice_carrier_type' => '', 'invoice_carrier_id' => '', 'invoice_donate_code' => '',
+			'payment_method' => 'ys_ec_cod', 'gateway_id' => 'ys_ec_cod', 'gateway_trade_no' => null, 'payment_detail' => null,
+		];
+		return $db;
+	};
+	// 店家在訂單頁按「手動開立發票」。
+	$press = static fn (): array => YSInvoiceManager::issue_for_order( 7801, 'giveme' );
+	// 每小時的排程跑 $hours 次。
+	$cron = static function ( int $hours ): void {
+		$GLOBALS['giveme_cron'] = true;
+		for ( $i = 0; $i < $hours; ++$i ) {
+			YSInvoiceCron::run_status_refresh();
+		}
+		$GLOBALS['giveme_cron'] = false;
+	};
+	// [ 送出幾次, 發票紀錄幾列, 已開立幾張 ]
+	$state = static fn ( GivemeTestWpdb $db ): array => [ $GLOBALS['giveme_requests'], count( $db->invoices ), count( array_filter( $db->invoices, static fn ( array $row ): bool => 'issued' === $row['status'] ) ) ];
+	$text  = '沒有收到 Giveme 的明確回覆，這張發票可能已經開立。請先到 Giveme 後台查：已經開立，回訂單頁按「已在發票平台手動開立」；沒有開立，再按一次開立。';
+	$reply = static fn ( string $body, int $code = 200 ): array => [ 'code' => $code, 'body' => $body ];
+
+	// ── A：沒有明確結果 ──
+	$unclear = [
+		'逾時'                 => new WP_Error( 'cURL error 28: Operation timed out' ),
+		'HTTP 502'             => $reply( 'Bad Gateway', 502 ),
+		'空回應'               => $reply( '' ),
+		'不是 JSON'            => $reply( '<html>維護中</html>' ),
+		'沒有寫成功或失敗'     => $reply( '{"msg":"processing"}' ),
+		'寫成功但沒有發票號碼' => $reply( '{"success":"true"}' ),
+	];
+	foreach ( $unclear as $name => $answer ) {
+		$db                        = $start();
+		$GLOBALS['giveme_replies'] = [ $answer ];
+		$result                    = $press();
+		$check( "A1 {$name}：請店家先到 Giveme 後台查", [ false, $text, $text ], [ $result['success'], $result['error'], $db->invoices[1]['error_message'] ] );
+		$cron( 6 );
+		$check( "A2 {$name}：排程跑 6 次都不再送、不多寫紀錄", [ 1, 1, 0 ], $state( $db ) );
+		$press();
+		$check( "A3 {$name}：店家再按一次才再送", [ 2, 2, 1 ], $state( $db ) );
+		$press();
+		$check( "A4 {$name}：已經開立後再按，不再送", [ 2, 2, 1 ], $state( $db ) );
+	}
+
+	// ── B：送出途中中斷、舊版留下的紀錄 ──
+	$left = static fn ( string $status, ?string $error ): array => [
+		'order_id' => 7801, 'provider' => 'giveme', 'invoice_number' => null, 'status' => $status, 'total_amount' => 500.0, 'raw_response' => '',
+		'error_message' => $error, 'retry_count' => 0, 'created_at' => '2000-01-01 00:00:00',
+	];
+	$db = $start();
+	$db->insert( '', $left( 'pending', null ) );
+	$GLOBALS['giveme_cron'] = true;
+	YSInvoiceCron::run_pending_cleanup();
+	$check( 'B1 中斷的那一列被每日清理改成失敗', 'failed', $db->invoices[1]['status'] );
+	$cron( 6 );
+	$check( 'B2 中斷的：排程不再送、沒有開出發票', [ 0, 0 ], [ $state( $db )[0], $state( $db )[2] ] );
+	foreach ( [ 'Giveme API network_error: network: timed out', 'Giveme API parse_error: Giveme API response is not valid JSON.' ] as $old ) {
+		$db = $start();
+		$db->insert( '', $left( 'failed', $old ) );
+		$cron( 6 );
+		$check( "B3 舊版留下的「{$old}」：排程不再送", [ 0, 0 ], [ $state( $db )[0], $state( $db )[2] ] );
+	}
+	$db                        = $start();
+	$GLOBALS['giveme_replies'] = [ new WP_Error( 'timed out' ), $reply( '{"success":"false","msg":"字軌已用完"}' ) ];
+	$press();
+	$press();
+	$cron( 6 );
+	$check( 'B4 逾時一次、再按後 Giveme 說失敗：第一次可能已經開立，排程不再送', [ 2, 0 ], [ $state( $db )[0], $state( $db )[2] ] );
+
+	// ── C：可以安全重試的照舊 ──
+	$db                        = $start();
+	$GLOBALS['giveme_replies'] = [ $reply( '{"success":"false","msg":"字軌已用完"}' ) ];
+	$result                    = $press();
+	$check( 'C1 Giveme 明確說失敗：顯示原因', true, ! $result['success'] && str_contains( $result['error'], '字軌已用完' ) );
+	$cron( 1 );
+	$check( 'C2 Giveme 明確說失敗：排程重試後開立一張', [ 2, 2, 1 ], $state( $db ) );
+	$cron( 6 );
+	$check( 'C3 開立後排程不再送', [ 2, 1 ], [ $state( $db )[0], $state( $db )[2] ] );
+	$db                 = $start();
+	$db->tax_read_fails = true;
+	$press();
+	$db->tax_read_fails = false;
+	$cron( 1 );
+	$check( 'C4 還沒送出就因為資料庫出錯停下：排程重試後開立一張', [ 1, 2, 1 ], $state( $db ) );
+
+	// ── D：課稅別不只一種 ──
+	$db     = $start( [ 501 => '1', 502 => '3' ] );
+	$result = $press();
+	$check( 'D1 應稅加免稅：不送出', [ 0, true ], [ $GLOBALS['giveme_requests'], str_contains( $result['error'], '一張發票只能有一種課稅別' ) ] );
+	$cron( 6 );
+	$check( 'D2 排程跑 6 次，發票紀錄維持 1 列', [ 0, 1, 0 ], $state( $db ) );
+
+	echo "RESULT {$pass} passed, {$fail} failed\n";
+	exit( $fail > 0 ? 1 : 0 );
+}

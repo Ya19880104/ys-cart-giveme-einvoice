@@ -41,7 +41,7 @@ $field_groups = [
 	],
 	'advanced' => [
 		'title'       => __( '進階設定', 'ys-cart-giveme-einvoice' ),
-		'description' => __( '日誌會遮住密碼、簽章、姓名、電話、地址、Email 和載具。', 'ys-cart-giveme-einvoice' ),
+		'description' => __( '日誌會遮住帳號、密碼、簽章、姓名、電話、地址、Email 和載具。', 'ys-cart-giveme-einvoice' ),
 		'fields'      => [ 'debug_log' ],
 	],
 ];

@@ -23,7 +23,7 @@ $groups = [
 	'api' => [ esc_html__( 'API 憑證', 'ys-cart-giveme-einvoice' ), esc_html__( '輸入 Giveme 電子發票後台提供的簽章資料。', 'ys-cart-giveme-einvoice' ), [ 'uncode', 'idno', 'password' ] ],
 	'tax' => [ esc_html__( '課稅設定', 'ys-cart-giveme-einvoice' ), esc_html__( '開立發票時使用的課稅別。', 'ys-cart-giveme-einvoice' ), [ 'default_tax_type', 'oversea_tax_type' ] ],
 	'carriers' => [ esc_html__( '載具與捐贈', 'ys-cart-giveme-einvoice' ), esc_html__( '控制前台可選用的發票歸戶方式。', 'ys-cart-giveme-einvoice' ), [ 'enable_member_carrier', 'enable_mobile_carrier', 'enable_cdc_carrier', 'enable_donate' ] ],
-	'advanced' => [ esc_html__( '進階設定', 'ys-cart-giveme-einvoice' ), esc_html__( '日誌會遮住密碼、簽章、姓名、電話、地址、Email 和載具。', 'ys-cart-giveme-einvoice' ), [ 'debug_log' ] ],
+	'advanced' => [ esc_html__( '進階設定', 'ys-cart-giveme-einvoice' ), esc_html__( '日誌會遮住帳號、密碼、簽章、姓名、電話、地址、Email 和載具。', 'ys-cart-giveme-einvoice' ), [ 'debug_log' ] ],
 ];
 // 有右下通知與原位一行字的 YS CART：存檔成功只跳通知；沒存成跳通知並在表單內留一行紅字；密碼解不開寫在密碼欄下方。
 $inline_feedback = YSGivemeAdmin::has_inline_feedback();

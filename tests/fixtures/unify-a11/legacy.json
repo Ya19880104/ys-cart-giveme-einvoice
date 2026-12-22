@@ -33,7 +33,7 @@
       "僅紀錄已遮蔽 sign/password 的 request 與 response 摘要。"
     ],
     [
-      "日誌會遮住密碼、簽章、姓名、電話、地址、Email 和載具。",
+      "日誌會遮住帳號、密碼、簽章、姓名、電話、地址、Email 和載具。",
       "紀錄 API 摘要時會遮蔽 sign 與 password。"
     ],
     [

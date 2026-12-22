@@ -3,7 +3,7 @@
  * 「紀錄 Giveme API log」開關與日誌裡的個人資料。
  *
  *   A  關閉時：成功的送出和回應都不寫；失敗的回應、連線錯誤、HTTP 錯誤照樣寫。
- *   B  開啟時：每次送出和回應都寫；電話、地址、Email、姓名、載具、密碼、簽章都遮住，回應文字裡帶到的也遮。
+ *   B  開啟時：每次送出和回應都寫；帳號、密碼、簽章、電話、地址、Email、姓名、載具都遮住，回應文字裡帶到的也遮。
  *   C  設定頁「目前請在訂單頁手動開立」的說明：YS CART 限定供應商介面、而供應商沒有實作時才出現；
  *      發票設定開著自動開立或自動作廢時，多說要先關閉。
  *
@@ -44,13 +44,14 @@ namespace {
 	$GLOBALS['giveme_sent']  = [];
 	$GLOBALS['giveme_debug'] = null;
 	function get_option( string $key, mixed $default = false ): mixed {
-		$settings = [ 'uncode' => '12345678', 'idno' => 'demo', 'password' => 'demo-pass-9' ];
+		$settings = [ 'uncode' => '12345678', 'idno' => 'acct-4321', 'password' => 'demo-pass-9' ];
 		return match ( $key ) {
 			'ys_ec_giveme_enabled'  => '1',
 			'ys_ec_giveme_settings' => null === $GLOBALS['giveme_debug'] ? $settings : $settings + [ 'debug_log' => $GLOBALS['giveme_debug'] ],
 			default                 => $default,
 		};
 	}
+	function wp_doing_cron(): bool { return false; }
 	function __( string $text, string $domain = '' ): string { return $text; }
 	function wp_json_encode( mixed $value, int $flags = 0 ): string|false { return json_encode( $value, $flags ); }
 	function is_wp_error( mixed $value ): bool { return $value instanceof WP_Error; }
@@ -94,7 +95,7 @@ namespace {
 	$levels = static fn ( array $rows ): array => array_map( static fn ( array $row ): array => [ $row[0], $row[2] ], $rows );
 	$text   = static fn ( array $rows ): string => json_encode( $rows, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR );
 	$ok     = '{"success":"true","code":"AB12345678","randomCode":"1234"}';
-	$bad    = '{"success":"false","msg":"手機條碼 /ABCD123 或 buyer@example.test 有誤"}';
+	$bad    = '{"success":"false","msg":"王小明 的手機條碼 /ABCD123 或 buyer@example.test 有誤"}';
 
 	// ── A：關閉（沒有存過設定的店家也是關閉）──
 	foreach ( [ '0' => '關閉', '' => '空值', 'none' => '沒有存過' ] as $value => $name ) {
@@ -105,7 +106,7 @@ namespace {
 	$check( 'A3 關閉：查詢與作廢成功不寫', [ [], [] ], [ $levels( $run( '0', $ok, $query ) ), $levels( $run( '0', $ok, $void ) ) ] );
 	$rows = $run( '0', $bad, $issue( $order ) );
 	$check( 'A4 關閉：Giveme 回失敗仍寫一筆，內容帶操作與原因', [ [ [ 'warning', '[issue_b2c] failed' ] ], 'issue_b2c', true ], [ $levels( $rows ), $rows[0][3]['op'] ?? null, str_contains( (string) ( $rows[0][3]['message'] ?? '' ), '有誤' ) ] );
-	$check( 'A5 關閉：失敗紀錄不帶載具與 Email', [ false, false ], [ str_contains( $text( $rows ), 'ABCD123' ), str_contains( $text( $rows ), 'buyer@example.test' ) ] );
+	$check( 'A5 關閉：失敗紀錄不帶姓名、載具與 Email', [ false, false, false ], [ str_contains( $text( $rows ), '王小明' ), str_contains( $text( $rows ), 'ABCD123' ), str_contains( $text( $rows ), 'buyer@example.test' ) ] );
 	$check( 'A6 關閉：連線錯誤仍寫', [ [ 'error', '[issue_b2c] timed out' ] ], $levels( $run( '0', new WP_Error( 'timed out' ), $issue( $order ) ) ) );
 	$check( 'A7 關閉：HTTP 500 仍寫', [ [ 'error', '[void] HTTP 500' ] ], $levels( $run( '0', [ 'code' => 500, 'body' => 'x' ], $void ) ) );
 	$check( 'A8 關閉：空回應仍寫', [ [ 'error', '[query] empty response body' ] ], $levels( $run( '0', '', $query ) ) );
@@ -116,7 +117,7 @@ namespace {
 	$rows    = $run( '1', $ok, $issue( $order ) );
 	$payload = $rows[0][3]['payload'] ?? [];
 	$check( 'B1 開啟：送出與回應各一筆', [ [ 'info', '[issue_b2c] request' ], [ 'info', '[issue_b2c] success' ] ], $levels( $rows ) );
-	$check( 'B2 送出內容：個人資料、載具、簽章遮住', [ 'sign' => '***', 'email' => '***', 'customerName' => '***', 'phone' => '***' ], array_intersect_key( $payload, array_flip( [ 'email', 'customerName', 'phone', 'sign' ] ) ) );
+	$check( 'B2 送出內容：個人資料、載具、帳號、簽章遮住', [ 'idno' => '***', 'sign' => '***', 'email' => '***', 'customerName' => '***', 'phone' => '***' ], array_intersect_key( $payload, array_flip( [ 'idno', 'email', 'customerName', 'phone', 'sign' ] ) ) );
 	$check( 'B3 送出內容：金額、課稅別、品名留著', [ '500', '0', '棉質上衣' ], [ $payload['totalFee'] ?? null, $payload['taxType'] ?? null, $payload['items'][0]['name'] ?? null ] );
 	$check( 'B4 真正送給 Giveme 的內容沒有被遮', [ 'buyer@example.test', '王小明', '/ABCD123' ], [ $GLOBALS['giveme_sent'][0]['email'], $GLOBALS['giveme_sent'][0]['customerName'], $GLOBALS['giveme_sent'][0]['phone'] ] );
 	$rows = $run( '1', $ok, $issue( $member ) );
@@ -127,9 +128,12 @@ namespace {
 	$check( 'B7 查詢回應：電話、地址、Email、姓名遮住，包在裡面的也遮', [ '***', '***', '***', '***', [ 'buyer_name' => '***', 'tel' => '***', 'Address' => '***' ], '棉質上衣', 'AB12345678' ], [
 		$rows[1][3]['raw']['email'] ?? null, $rows[1][3]['raw']['address'] ?? null, $rows[1][3]['raw']['mobile'] ?? null, $rows[1][3]['raw']['phone'] ?? null, $rows[1][3]['raw']['detail'] ?? null, $rows[1][3]['raw']['items'][0]['name'] ?? null, $rows[1][3]['raw']['code'] ?? null,
 	] );
+	$rows = $run( '1', '{"success":"true","code":"AB12345678","status":"0","customerPhone":"0922222222","buyerEmail":"third@example.test","carrierNum":"/XYZ9876","totalFee":"500"}', $query );
+	$check( 'B7a 查詢回應的欄位換了寫法：一樣遮住，金額留著', [ '***', '***', '***', '500' ], [ $rows[1][3]['raw']['customerPhone'] ?? null, $rows[1][3]['raw']['buyerEmail'] ?? null, $rows[1][3]['raw']['carrierNum'] ?? null, $rows[1][3]['raw']['totalFee'] ?? null ] );
 	$rows = $run( '1', $bad, $issue( $order ) );
-	$check( 'B8 失敗回應的文字帶到載具與 Email：遮住，其他文字留著', [ '手機條碼 *** 或 *** 有誤', '手機條碼 *** 或 *** 有誤' ], [ $rows[1][3]['message'] ?? null, $rows[1][3]['raw']['msg'] ?? null ] );
-	$check( 'B9 任何一筆都沒有密碼', false, str_contains( $text( [ ...$run( '1', $ok, $issue( $order ) ), ...$run( '1', $bad, $void ), ...$run( '1', new WP_Error( 'x' ), $query ) ] ), 'demo-pass-9' ) );
+	$check( 'B8 失敗回應的文字帶到姓名、載具與 Email：遮住，其他文字留著', [ '*** 的手機條碼 *** 或 *** 有誤', '*** 的手機條碼 *** 或 *** 有誤' ], [ $rows[1][3]['message'] ?? null, $rows[1][3]['raw']['msg'] ?? null ] );
+	$every = $text( [ ...$run( '1', $ok, $issue( $order ) ), ...$run( '1', $bad, $void ), ...$run( '1', new WP_Error( 'x' ), $query ), ...$run( '1', '{"success":"false","msg":"acct-4321 / demo-pass-9 登入失敗"}', $query ) ] );
+	$check( 'B9 任何一筆都沒有帳號和密碼', [ false, false ], [ str_contains( $every, 'acct-4321' ), str_contains( $every, 'demo-pass-9' ) ] );
 
 	// ── C：手動開立的說明 ──
 	$check( 'C1 YS CART 沒有供應商介面限制：不顯示', '', YSGivemeAdmin::manual_issue_hint() );

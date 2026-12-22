@@ -93,6 +93,7 @@ namespace {
 	function sanitize_text_field( string $text ): string { return trim( strip_tags( $text ) ); }
 	function sanitize_textarea_field( string $text ): string { return trim( strip_tags( $text ) ); }
 	function sanitize_key( string $key ): string { return (string) preg_replace( '/[^a-z0-9_-]/', '', strtolower( $key ) ); }
+	function wp_doing_cron(): bool { return false; }
 	function current_time( string $type ): string { return '2026-12-22 12:00:00'; }
 	function wp_json_encode( mixed $value, int $flags = 0 ): string|false { return json_encode( $value, $flags ); }
 	function is_wp_error( mixed $value ): bool { return $value instanceof WP_Error; }
@@ -300,6 +301,8 @@ namespace {
 	$check( 'C5 明細裡有 0 元的免稅贈品：不影響課稅別', $expected( 'addB2C', '0', $settings['0'][1], [ [ '棉質上衣', 560 ], [ '贈品', 0 ] ] ), $direct( [ 'items' => [
 		[ 'name' => '棉質上衣', 'qty' => 1, 'amount' => 560.0 ] + $source( '1' ), [ 'name' => '贈品', 'qty' => 1, 'amount' => 0.0 ] + $source( '3' ),
 	] ] ) );
+	$check( 'C6 明細加總比實付少或多：補一列「調整」或「折扣」，加總等於實付', [ [ [ '棉質上衣', 500, '0' ], [ '調整', 60, '0' ] ], [ [ '棉質上衣', 600, '0' ], [ '折扣', -40, '0' ] ] ],
+		array_map( static fn ( float $amount ): array => $direct( [ 'items' => [ [ 'name' => '棉質上衣', 'qty' => 1, 'amount' => $amount ] ] ] )['items'], [ 500.0, 600.0 ] ) );
 
 	echo "RESULT {$pass} passed, {$fail} failed\n";
 	exit( $fail > 0 ? 1 : 0 );

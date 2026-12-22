@@ -16,10 +16,8 @@ final class YSGivemeApiClient {
 	private const ENDPOINT     = 'https://www.giveme.com.tw/invoice.do';
 	private const HTTP_TIMEOUT = 30;
 
-	/** 日誌裡整格遮住的欄位（小寫、不含底線）。Giveme 的載具放在 phone 或 orderCode。 */
-	private const MASKED_FIELDS = [
-		'password', 'sign', 'email', 'phone', 'mobile', 'tel', 'telephone', 'address', 'addr', 'customername', 'buyername', 'name', 'ordercode', 'carrierid',
-	];
+	/** 日誌裡，欄位名（小寫、不含底線）有這些字的整格遮住。Giveme 的載具放在 phone 或 orderCode。 */
+	private const MASKED_FIELDS = '/idno|password|sign|mail|phone|mobile|tel|addr|name|buyer|customer|ordercode|carrier/';
 
 	private string $uncode;
 	private string $idno;
@@ -147,20 +145,20 @@ final class YSGivemeApiClient {
 	}
 
 	/**
-	 * 遮住日誌裡的密鑰和個人資料：欄位名對得上的整格遮；其他文字出現 $sent 送出的 Email 或載具時，遮那一段。
+	 * 遮住日誌裡的帳號、密鑰和個人資料：欄位名對得上的整格遮；其他文字出現帳號、密碼，或 $sent 送出的姓名、Email、載具時，遮那一段。
 	 *
 	 * @param array<int|string,mixed> $data
 	 * @param array<string,mixed>     $sent
 	 * @return array<int|string,mixed>
 	 */
 	private function redact( array $data, array $sent ): array {
-		$private = array_filter( [ $sent['email'] ?? '', $sent['phone'] ?? '', $sent['orderCode'] ?? '' ], static fn ( string $value ): bool => strlen( $value ) > 3 );
+		$private = array_filter( [ $this->idno, $this->password, $sent['customerName'] ?? '', $sent['email'] ?? '', $sent['phone'] ?? '', $sent['orderCode'] ?? '' ], static fn ( string $value ): bool => strlen( $value ) > 3 );
 
 		foreach ( $data as $key => $value ) {
 			if ( is_array( $value ) ) {
 				// 商品明細的 name 是品名，不是個人資料。
 				$data[ $key ] = 'items' === $key ? $value : $this->redact( $value, $sent );
-			} elseif ( in_array( strtolower( str_replace( '_', '', (string) $key ) ), self::MASKED_FIELDS, true ) ) {
+			} elseif ( 1 === preg_match( self::MASKED_FIELDS, strtolower( str_replace( '_', '', (string) $key ) ) ) ) {
 				$data[ $key ] = '' === (string) $value ? '' : '***';
 			} elseif ( is_string( $value ) ) {
 				$data[ $key ] = str_replace( $private, '***', $value );
@@ -185,7 +183,6 @@ final class YSGivemeApiClient {
 				'op'      => $op,
 				'endpoint' => $url,
 				'uncode'  => $this->uncode,
-				'idno'    => $this->idno,
 				'payload' => $this->redact( $payload, $payload ),
 			]
 		);
@@ -229,7 +226,6 @@ final class YSGivemeApiClient {
 			[
 				'op'     => $op,
 				'uncode' => $this->uncode,
-				'idno'   => $this->idno,
 			]
 		);
 	}

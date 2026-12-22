@@ -52,6 +52,13 @@ final class YSGivemeApiResponse {
 		return true === $value || 1 === $value || '1' === (string) $value || 'true' === strtolower( (string) $value );
 	}
 
+	/** 看得出這次開立的結果：明確說失敗，或成功而且有發票號碼。看不出來的，發票可能已經開立。 */
+	public function is_conclusive(): bool {
+		return array_key_exists( 'success', $this->raw )
+			&& ! in_array( $this->status(), [ self::STATUS_PARSE_ERROR, self::STATUS_NETWORK_ERROR ], true )
+			&& ( ! $this->success() || '' !== $this->invoice_number() );
+	}
+
 	public function status(): string {
 		return $this->get( 'status', $this->get( 'result', $this->success() ? 'success' : 'failed' ) );
 	}

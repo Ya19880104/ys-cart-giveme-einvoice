@@ -10,6 +10,7 @@ namespace YangSheep\GivemeEInvoice\Providers;
 defined( 'ABSPATH' ) || exit;
 
 use YangSheep\Ecommerce\Invoice\YSInvoiceProviderInterface;
+use YangSheep\Ecommerce\Models\YSInvoice;
 use YangSheep\Ecommerce\Utils\YSCrypto;
 use YangSheep\GivemeEInvoice\Api\YSGivemeApiClient;
 use YangSheep\GivemeEInvoice\Api\YSGivemeApiResponse;
@@ -22,6 +23,8 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	public const OPTION_SETTINGS = 'ys_ec_giveme_settings';
 
 	public const OPTION_ENABLED = 'ys_ec_giveme_enabled';
+
+	private const UNCLEAR_RESULT = '沒有收到 Giveme 的明確回覆，這張發票可能已經開立。請先到 Giveme 後台查：已經開立，回訂單頁按「已在發票平台手動開立」；沒有開立，再按一次開立。';
 
 	private const TAX_TYPE_TAXABLE = '0';
 	private const TAX_TYPE_ZERO    = '1';
@@ -218,11 +221,41 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			];
 		}
 
+		if ( wp_doing_cron() && $this->may_be_issued( (int) ( $invoice_data['order_id'] ?? 0 ) ) ) {
+			return [ 'success' => false, 'invoice_number' => '', 'random_code' => '', 'raw' => [], 'error' => self::UNCLEAR_RESULT ];
+		}
+
 		$response = $this->is_b2b( $invoice_data )
 			? $client->issue_b2b( $payload )
 			: $client->issue_b2c( $payload );
 
 		return $this->normalize_issue_response( $response, $client );
+	}
+
+	/**
+	 * 這張訂單上一次送出是不是中斷，或沒有收到明確結果。Giveme 認不出重複的請求，這種不能由排程自動再送。
+	 */
+	private function may_be_issued( int $order_id ): bool {
+		foreach ( YSInvoice::find_by_order( $order_id ) as $invoice ) {
+			$error = (string) ( $invoice->error_message ?? '' );
+			if ( self::ID === $invoice->provider && ( self::UNCLEAR_RESULT === $error || 1 === preg_match( '/^(?:pending_timeout|Giveme API (?:network|parse)_error)/', $error ) ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * YS CART 每小時會重試失敗的發票。只留 Giveme 明確說失敗的給它重試；其他的把重試次數記滿，由店家處理。
+	 */
+	public static function stop_auto_retry( $order_id, $invoice_id, $invoice ): void {
+		$invoice = (array) $invoice;
+		// raw_response 是空字串的，是 YS CART 還沒呼叫本外掛就停下的，照舊重試。
+		$raw = (string) ( $invoice['raw_response'] ?? '' );
+		if ( self::ID === ( $invoice['provider'] ?? '' ) && '' !== $raw && ! YSGivemeApiResponse::from_json( $raw )->is_conclusive() ) {
+			YSInvoice::update( (int) $invoice_id, [ 'retry_count' => 99 ] );
+		}
 	}
 
 	/**
@@ -660,7 +693,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			'invoice_number' => '',
 			'random_code'    => '',
 			'raw'            => $response->to_array(),
-			'error'          => YSGivemeErrorCodes::translate( $response->status(), $response->message() ),
+			'error'          => $response->is_conclusive() ? YSGivemeErrorCodes::translate( $response->status(), $response->message() ) : self::UNCLEAR_RESULT,
 		];
 	}
 
