@@ -78,6 +78,13 @@ namespace {
 
 	$GLOBALS['giveme_hooks']   = [];
 	$GLOBALS['giveme_options'] = [];
+	// 資料庫裡沒有訂單。
+	$GLOBALS['wpdb'] = new class() {
+		public string $prefix     = 'wp_';
+		public string $last_error = '';
+		public function prepare( string $sql, mixed ...$args ): string { return $sql; }
+		public function get_results( string $sql ): array { return []; }
+	};
 	function add_action( string $hook, callable $callback, int $priority = 10, int $args = 1 ): bool { $GLOBALS['giveme_hooks'][ $hook ][] = $callback; return true; }
 	function add_filter( string $hook, callable $callback, int $priority = 10, int $args = 1 ): bool { return add_action( $hook, $callback ); }
 	function do_action( string $hook, mixed ...$args ): void {

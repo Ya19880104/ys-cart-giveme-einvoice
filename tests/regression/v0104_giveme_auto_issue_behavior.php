@@ -5,15 +5,17 @@
  *   A  升級後付款的訂單自動開立一張，送給 Giveme 的內容和手動開立相同；重送、之後「完成」都不再送。
  *   B  沒有收到明確結果：請店家先到 Giveme 後台查；事件重送、「完成」、每小時排程都不再送，店家可以自己再按。
  *   C  手動開立時沒有明確結果、或送出途中中斷的，自動那條路也不再送；Giveme 明確說失敗的才會送。
- *   D  升級前就付款的訂單不自動開立，不留失敗紀錄；訂單頁用灰字請店家確認後再按。
+ *   D  開始自動開立之前就付款的訂單不自動開立，不留失敗紀錄；訂單頁用灰字請店家確認後再按。
+ *      開立模式改成手動再改回自動、Giveme 停用再啟用，開始時間都重新記。
  *   E  送出前讀不到資料：這次不送，下一次讀得到再送。
- *   F  取消訂單自動作廢；沒有明確結果就不再送，手動作廢也請店家先到平台查。
+ *   F  取消訂單自動作廢；沒有明確結果就不再送，手動作廢也請店家先到平台查。沒有作廢成功時，訂單頁寫原因和下一步。
  *   G  課稅別不只一種：不送出，寫原因。
- *   H  YS CART 沒有自動介面（2.60 以前）：照舊用原本的供應商。用 --no-exact-interface 跑。
+ *   H  YS CART 3.0.2 以前（或沒有自動介面）：不自動開立、不自動作廢；失敗原因寫進訂單紀錄，顧客的訂單頁只看到一句。
+ *   K  升級前就取消或退款的訂單不自動作廢，訂單頁用灰字說明；升級後才取消、才退款的照常作廢。
  *
  * 不連資料庫、不上網：資料表和 HTTP 是替身；發票管理器、供應商名單、發票列、訂單、排程、連線圍欄、外掛的啟動檔和供應商都是真的。
  *
- * Run: php -n -d extension=mbstring tests/regression/v0104_giveme_auto_issue_behavior.php <YS CART 3.0.2 以上的匯出夾> [--no-exact-interface]
+ * Run: php -n -d extension=mbstring tests/regression/v0104_giveme_auto_issue_behavior.php <YS CART 3.0.1 以上的匯出夾> [--no-exact-interface]
  */
 
 declare( strict_types=1 );
@@ -32,8 +34,10 @@ namespace {
 	define( 'DB_PASSWORD', 'shop' );
 	define( 'DB_NAME', 'shop' );
 	define( 'DB_HOST', 'shop' );
+	define( 'AUTH_SALT', 'shop' );
 	define( 'YS_ECOMMERCE_TABLE_PREFIX', 'ys_ec_' );
 	define( 'YS_ECOMMERCE_VERSION', $version[1] );
+	$auto = $exact && version_compare( YS_ECOMMERCE_VERSION, '3.0.2', '>=' );
 	define( 'YS_GIVEME_EINVOICE_DIR', dirname( __DIR__, 2 ) . '/' );
 	define( 'YS_GIVEME_EINVOICE_VERSION', 'test' );
 	define( 'YS_GIVEME_EINVOICE_BASENAME', 'ys-cart-giveme-einvoice/ys-cart-giveme-einvoice.php' );
@@ -116,6 +120,17 @@ namespace {
 			if ( '' !== self::$broken_table && str_contains( $sql, 'FROM ' . self::$broken_table ) ) {
 				$this->last_error = 'synthetic read failure';
 				return [];
+			}
+			if ( preg_match( '/FROM (wp_\w+) (\w+) INNER JOIN (wp_\w+) (\w+) ON \4\.id = \2\.order_id WHERE (.+)$/s', $sql, $join ) ) {
+				$found = [];
+				foreach ( self::$tables[ $join[1] ] as $row ) {
+					$both = [ $join[2] => $row, $join[4] => self::$tables[ $join[3] ][ $row['order_id'] ] ];
+					preg_match_all( '/(\w+)\.(\w+) (?:= |IN \()((?:' . self::VALUE . ")(?:, ?'[^']*')*)/", $join[5], $wants, PREG_SET_ORDER );
+					if ( [] === array_filter( $wants, static fn ( array $want ): bool => ! str_contains( $want[3], "'" . $both[ $want[1] ][ $want[2] ] . "'" ) ) ) {
+						$found[] = (object) [ 'order_id' => (string) $row['order_id'], 'status' => $both[ $join[4] ]['status'] ];
+					}
+				}
+				return $found;
 			}
 			return array_map( static fn ( array $row ): object => (object) array_map( static fn ( mixed $value ): ?string => null === $value ? null : (string) $value, $row ), array_values( $this->rows( $sql ) ) );
 		}
@@ -200,7 +215,8 @@ namespace {
 	function get_option( string $name, mixed $default = false ): mixed {
 		foreach ( wpdb::$tables['wp_options'] as $row ) {
 			if ( $name === $row['option_name'] ) {
-				return @unserialize( $row['option_value'] ) ?: $row['option_value'];
+				$value = @unserialize( $row['option_value'] );
+				return false === $value ? $row['option_value'] : $value;
 			}
 		}
 		return $default;
@@ -212,7 +228,26 @@ namespace {
 		wpdb::$tables['wp_options'][] = [ 'option_name' => $name, 'option_value' => is_array( $value ) ? serialize( $value ) : (string) $value ];
 		return true;
 	}
+	function update_option( string $name, mixed $value, mixed ...$args ): bool { delete_option( $name ); return add_option( $name, $value ); }
+	function delete_option( string $name ): bool {
+		$before                     = count( wpdb::$tables['wp_options'] );
+		wpdb::$tables['wp_options'] = array_values( array_filter( wpdb::$tables['wp_options'], static fn ( array $row ): bool => $name !== $row['option_name'] ) );
+		return count( wpdb::$tables['wp_options'] ) < $before;
+	}
 	function __( string $text, string $domain = '' ): string { return $text; }
+	function esc_html( mixed $text ): string { return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' ); }
+	function esc_attr( mixed $text ): string { return esc_html( $text ); }
+	function esc_url( mixed $url ): string { return esc_html( $url ); }
+	function esc_html_e( string $text, string $domain = '' ): void { echo esc_html( $text ); }
+	function esc_attr_e( string $text, string $domain = '' ): void { echo esc_html( $text ); }
+	function sanitize_html_class( string $class ): string { return $class; }
+	function wp_date( string $format, ?int $timestamp = null ): string { return ( new DateTimeImmutable( '@' . ( $timestamp ?? time() ) ) )->setTimezone( wp_timezone() )->format( $format ); }
+	function current_user_can( string $cap ): bool { return false; }
+	function get_current_user_id(): int { return 0; }
+	function is_user_logged_in(): bool { return false; }
+	function wp_hash( string $data ): string { return md5( $data ); }
+	function rest_url( string $path = '' ): string { return 'https://shop.example.test/wp-json/' . $path; }
+	function add_query_arg( array $args, string $url ): string { return $url . '?' . http_build_query( $args ); }
 	function wp_timezone(): DateTimeZone { return new DateTimeZone( 'Asia/Taipei' ); }
 	function current_time( string $type ): string { return '2026-12-22 13:00:00'; }
 	function wp_json_encode( mixed $value, int $flags = 0 ): string|false { return json_encode( $value, $flags ); }
@@ -243,7 +278,12 @@ namespace YangSheep\Ecommerce\Core\Provider {
 }
 
 namespace YangSheep\Ecommerce\Admin {
-	final class YSOrderAdmin { public static function __callStatic( string $name, array $args ): bool { return true; } }
+	final class YSOrderAdmin {
+		public static function __callStatic( string $name, array $args ): bool {
+			$GLOBALS['giveme_log'][] = [ $name, $args[0], $args[2]['message'] ?? '' ];
+			return true;
+		}
+	}
 }
 
 namespace YangSheep\Ecommerce\Admin\Partials {
@@ -313,6 +353,7 @@ namespace {
 		$GLOBALS['wpdb']->owner    = str_repeat( 'a', 32 );
 		$GLOBALS['giveme_sent']    = [];
 		$GLOBALS['giveme_replies'] = [];
+		$GLOBALS['giveme_log']     = [];
 		( new ReflectionProperty( YSOrder::class, 'cache_by_id' ) )->setValue( null, [] );
 		YSInvoiceRegistry::reset();
 		YSInvoiceRegistry::init();
@@ -378,9 +419,28 @@ namespace {
 		do_action( 'ys_ec_admin_order_detail_main_after_amounts', YSOrder::find( 78 ), 78, [] );
 		return (string) ob_get_clean();
 	};
+	// 顧客的訂單頁（YS CART 的範本）。
+	$customer = static function () use ( $core ): string {
+		$order_id = 78;
+		$order    = YSOrder::find( 78 );
+		ob_start();
+		include $core . '/templates/account/invoice-list.php';
+		return trim( (string) preg_replace( '/\s+/', ' ', strip_tags( (string) ob_get_clean() ) ) );
+	};
+	$private = static fn (): array => preg_match_all( '/203\.0\.113\.10|IP|白名單|帳號|密碼|字軌|Giveme|ys_exact/', $customer(), $found ) > 0 ? $found[0] : [];
+	// 改一個設定；null 是刪掉。改完重新載入供應商，等於下一個請求。
+	$set_option = static function ( string $name, mixed $value ): void {
+		delete_option( $name );
+		null === $value || add_option( $name, $value );
+		YSInvoiceRegistry::reset();
+		YSInvoiceRegistry::init();
+	};
 	$reply        = static fn ( string $body, int $code = 200 ): array => [ 'code' => $code, 'body' => $body ];
 	$unclear_text = '沒有收到 Giveme 的明確回覆，這張發票可能已經開立。請先到 Giveme 後台查：已經開立，回訂單頁按「已在發票平台手動開立」；沒有開立，再按一次開立。';
-	$before_text  = '這張訂單在升級前就付款，沒有自動開立；確認沒有開過發票後再按開立。';
+	$before_text  = '這張訂單在開始自動開立之前就付款，沒有自動開立；確認沒有開過發票後再按開立。';
+	$void_text    = '沒有收到 Giveme 的明確回覆，這張發票可能已經作廢。請到 Giveme 後台查，還沒作廢就直接在 Giveme 後台作廢。';
+	$closed_text  = '這張訂單在升級前就取消了，發票沒有自動作廢。要作廢請按「作廢」；已經在 Giveme 後台作廢的不用再按。';
+	$neutral      = '發票還沒有開立，店家會處理。';
 	$unclear      = [
 		'逾時'                 => new WP_Error( 'cURL error 28: Operation timed out' ),
 		'HTTP 502'             => $reply( 'Bad Gateway', 502 ),
@@ -394,22 +454,77 @@ namespace {
 	$ip_text  = '：網站主機的 IP（203.0.113.10）還沒有加入 Giveme 的白名單。請聯絡 Giveme 把這個 IP 加進去，再回到這張訂單按一次';
 	$ip_reply = $reply( '{"msg":"IP不在白名單!IP:203.0.113.10","success":"false"}' );
 
-	if ( ! $exact ) {
-		// ── H：沒有自動介面的 YS CART ──
+	if ( ! $auto ) {
+		// ── H：YS CART 3.0.2 以前，或沒有自動介面 ──
 		$start( [ 'paid_at' => '2026-12-22 11:00:00' ] );
 		$check( 'H1 沿用原本的供應商，手動開立照舊', [ 'YangSheep\GivemeEInvoice\Providers\YSGivemeInvoiceProvider', true ], [ get_class( YSInvoiceRegistry::get( 'giveme' ) ), $press()['success'] ] );
 		$check( 'H2 訂單頁沒有多出說明', '', $note() );
+		$start( [ 'status' => 'cancelled' ] );
+		$set_option( 'ys_ec_giveme_auto_since', null );
+		$check( 'H3 不記開始時間，也不記升級前取消的訂單', [ false, false ], [ get_option( 'ys_ec_giveme_auto_since' ), get_option( 'ys_ec_giveme_closed_before' ) ] );
 		$start();
-		wpdb::$tables['wp_options'] = array_filter( wpdb::$tables['wp_options'], static fn ( array $row ): bool => 'ys_ec_giveme_auto_since' !== $row['option_name'] );
-		YSInvoiceRegistry::reset();
-		YSInvoiceRegistry::init();
-		$check( 'H3 不記升級時間', false, get_option( 'ys_ec_giveme_auto_since' ) );
 		$press();
 		$GLOBALS['giveme_replies'] = [ new WP_Error( 'timed out' ) ];
-		$check( 'H4 作廢逾時：請店家先到 Giveme 後台查', '沒有收到 Giveme 的明確回覆，這張發票可能已經作廢。請先到 Giveme 後台查，還沒作廢再按一次作廢。', $press_off()['error'] );
+		$check( 'H4 作廢逾時：請店家到 Giveme 後台查', $void_text, $press_off()['error'] );
+		$start();
+		$event( 'pending', 'processing' );
+		$press();
+		$event( 'processing', 'cancelled' );
+		$check( 'H5 發票設定開著自動開立和自動作廢：付款和取消都不自動送', [ [ 'addB2C' ], [ 'issued' ] ], [ $sent(), $column( 'status' ) ] );
+		$check( 'H6 設定頁請店家手動開立，並先關閉自動開立和自動作廢', $exact ? '目前請在訂單頁手動開立；發票設定的「自動開立」與「取消訂單自動作廢」請先關閉。' : '', \YangSheep\GivemeEInvoice\Admin\YSGivemeAdmin::manual_issue_hint() );
+
+		// 3.0.2 起，顧客的訂單頁由 YS CART 換成它自己的一句。
+		$shown = version_compare( YS_ECOMMERCE_VERSION, '3.0.2', '>=' ) ? '發票開立遇到問題，店家會協助處理。' : $neutral;
+		foreach ( [
+			'被拒'                => [ $rejected, '字軌已用完', 4 ],
+			'主機 IP 不在白名單'  => [ $ip_reply, "Giveme 沒有接受這次開立{$ip_text}開立。", 1 ],
+			'帳號密碼不正確'      => [ $reply( '{"success":"false","msg":"帳號或密碼錯誤"}' ), '統一編號、帳號或密碼不正確。請到 Giveme 設定頁改好並儲存', 1 ],
+			'逾時'                => [ new WP_Error( 'timed out' ), $unclear_text, 1 ],
+			'帳號密碼還沒填好'    => [ null, '還沒有填好 Giveme 的統一編號、帳號和密碼。', 0 ],
+		] as $name => [ $answer, $explained, $requests ] ) {
+			$start();
+			$GLOBALS['giveme_replies'] = array_fill( 0, 9, $answer );
+			if ( null === $answer ) {
+				// 沒有送出的，YS CART 存的回應是空的 []。
+				$row = [ 'order_id' => 78, 'provider' => 'giveme', 'invoice_number' => null, 'status' => 'failed', 'raw_response' => '[]', 'error_message' => $explained, 'retry_count' => 0, 'created_at' => '2026-12-22 12:31:00' ];
+				$GLOBALS['wpdb']->insert( 'wp_ys_ec_invoices', $row );
+				do_action( 'ys_ec_invoice_failed', 78, $GLOBALS['wpdb']->insert_id, $row );
+				$result = [ 'success' => false, 'error' => $explained ];
+			} else {
+				$result = $press();
+			}
+			$check( "H7 {$name}：店家按下當下看得到原因", [ false, true ], [ $result['success'], str_contains( $result['error'], $explained ) ] );
+			$check( "H8 {$name}：發票紀錄只留一句，原因寫進訂單紀錄", [ [ $neutral ], [ [ 'log_order_event', 78, true ] ] ], [ $column( 'error_message' ), array_map( static fn ( array $log ): array => [ $log[0], $log[1], str_contains( $log[2], $explained ) ], $GLOBALS['giveme_log'] ) ] );
+			$check( "H9 {$name}：Giveme 的回應照樣留著", null === $answer ? [] : ( is_array( $answer ) ? json_decode( $answer['body'], true ) : [ 'success' => false, 'status' => 'network_error', 'message' => 'network: timed out' ] ), json_decode( $column( 'raw_response' )[0], true ) );
+			$check( "H10 {$name}：顧客的訂單頁只看到那一句", [ true, [] ], [ str_contains( $customer(), $shown ), $private() ] );
+			$cron();
+			$check( "H11 {$name}：排程跑 6 次後送出的次數、發票紀錄的說明", [ $requests, [ $neutral ] ], [ count( $GLOBALS['giveme_sent'] ), array_values( array_unique( $column( 'error_message' ) ) ) ] );
+			$check( "H12 {$name}：排程之後，顧客的訂單頁仍只看到那一句", [ true, [] ], [ str_contains( $customer(), $shown ), $private() ] );
+			$GLOBALS['giveme_replies'] = [];
+			$check( "H13 {$name}：處理好後店家再按就開立", [ true, 1 ], [ $press()['success'], count( array_keys( $column( 'status' ), 'issued', true ) ) ] );
+		}
+
+		$start();
+		$account = get_option( 'ys_ec_giveme_settings' );
+		$set_option( 'ys_ec_giveme_settings', [] );
+		$press();
+		$check( 'H15 帳號密碼是空的：不送，顧客看不到原因', [ [], [] ], [ $sent(), $private() ] );
+		$set_option( 'ys_ec_giveme_settings', $account );
+		$check( 'H16 填好帳號密碼後再按就開立', true, $press()['success'] );
+
+		// 結果不明的看 Giveme 的回應，不看說明文字：重試次數沒有記滿時也不再送。
+		$start();
+		$GLOBALS['giveme_replies'] = [ new WP_Error( 'timed out' ) ];
+		$press();
+		foreach ( array_keys( wpdb::$tables['wp_ys_ec_invoices'] ) as $id ) {
+			wpdb::$tables['wp_ys_ec_invoices'][ $id ]['retry_count'] = 0;
+		}
+		$cron();
+		$check( 'H14 逾時的那一筆重試次數被歸零：排程仍不再送', [ 'addB2C' ], $sent() );
 		echo "RESULT {$pass} passed, {$fail} failed\n";
 		exit( $fail > 0 ? 1 : 0 );
 	}
+	$check( 'H6 能自動開立的 YS CART：設定頁不請店家手動開立', '', \YangSheep\GivemeEInvoice\Admin\YSGivemeAdmin::manual_issue_hint() );
 
 	// ── A：升級後付款 ──
 	$start();
@@ -438,6 +553,7 @@ namespace {
 		$event( 'processing', 'completed' );
 		$cron();
 		$check( "A10 Giveme 拒絕自動開立（{$name}）：事件重送、排程、訂單完成都不再送，也不多寫紀錄", [ true, [ 'addB2C' ], [ 'failed' ] ], [ $replayed, $sent(), $column( 'status' ) ] );
+		$check( "A12 Giveme 拒絕自動開立（{$name}）：顧客的訂單頁看不到原因", [], $private() );
 		$check( "A11 Giveme 拒絕自動開立（{$name}）：店家改好再按就開立", [ true, [ 'failed', 'issued' ] ], [ $press()['success'], $column( 'status' ) ] );
 	}
 	$start( [], [ 501 => '1' ], [ 'mode' => 'manual' ] );
@@ -472,6 +588,23 @@ namespace {
 		$GLOBALS['wpdb']->insert( 'wp_ys_ec_invoices', [ 'order_id' => 78, 'provider' => 'giveme', 'invoice_number' => null, 'status' => 'failed', 'raw_response' => '', 'error_message' => $old, 'retry_count' => 99, 'created_at' => '2026-12-22 12:31:00' ] );
 		$check( "C2 之前留下「{$old}」：自動開立不送", [ [ 'issue' => true ], [], [ 'failed' ] ], [ $event( 'processing', 'completed' ), $sent(), $column( 'status' ) ] );
 	}
+	// YS CART 更新到 3.0.2 以前留下的紀錄，說明都是同一句，要看 Giveme 的回應。
+	foreach ( [
+		'逾時'     => [ '{"success":false,"status":"network_error","message":"network: timed out"}', [] ],
+		'被拒'     => [ '{"success":"false","msg":"字軌已用完"}', [ 'addB2C' ] ],
+		'沒有送出' => [ '[]', [ 'addB2C' ] ],
+	] as $name => [ $kept, $expected ] ) {
+		$start();
+		$GLOBALS['wpdb']->insert( 'wp_ys_ec_invoices', [ 'order_id' => 78, 'provider' => 'giveme', 'invoice_number' => null, 'status' => 'failed', 'raw_response' => $kept, 'error_message' => $neutral, 'retry_count' => 99, 'created_at' => '2026-12-22 12:31:00' ] );
+		$event( 'processing', 'completed' );
+		$check( "C2 之前留下的紀錄只有一句說明，回應是{$name}：自動開立" . ( [] === $expected ? '不送' : '會送' ), $expected, $sent() );
+	}
+	$start();
+	$GLOBALS['giveme_replies'] = [ $rejected, $unclear['逾時'] ];
+	$press();
+	$press();
+	$cron();
+	$check( 'C4 先被拒、再逾時：排程不再送，也不多寫紀錄', [ [ 'addB2C', 'addB2C' ], [ 'failed', 'failed' ] ], [ $sent(), $column( 'status' ) ] );
 	$start();
 	$GLOBALS['giveme_replies'] = [ $rejected ];
 	$press();
@@ -489,6 +622,12 @@ namespace {
 	$check( 'D6 沒有付款時間、升級前成立：不送', [ [ 'issue' => true ], [], [] ], [ $event( 'pending', 'processing' ), $sent(), $column( 'status' ) ] );
 	$start( [ 'paid_at' => null, 'created_at' => '2026-12-22 12:10:00' ] );
 	$check( 'D7 沒有付款時間、升級後成立：自動開立', [ 'issued' ], [ $event( 'pending', 'processing' ), $column( 'status' ) ][1] );
+	$start( [ 'paid_at' => null, 'created_at' => '' ] );
+	$check( 'D18 看不出付款和成立時間：不送，訂單頁用灰字說明', [ [ 'issue' => true ], [], '[muted]' . $before_text ], [ $event( 'pending', 'processing' ), $sent(), $note() ] );
+	$start();
+	delete_option( 'ys_ec_giveme_auto_since' );
+	add_option( 'ys_ec_giveme_auto_since', 0 );
+	$check( 'D19 剛改回自動、還沒記到開始時間：不送', [ [ 'issue' => true ], [] ], [ $event( 'pending', 'processing' ), $sent() ] );
 	$early = [ 'paid_at' => '2026-12-22 11:00:00' ];
 	foreach ( [
 		'發票設定是手動開立' => [ $early, [ 'mode' => 'manual' ] ],
@@ -505,27 +644,33 @@ namespace {
 		$start( $early + [ 'payment_detail' => json_encode( [ \YangSheep\Ecommerce\Invoice\YSInvoiceManualIssueMark::META_KEY => [ 'user_id' => 1, 'at' => '2026-12-22 12:20:00' ] ] ) ] );
 		$check( 'D8 店家已標記手動開立：沒有說明', '', $note() );
 	}
+	$start( [ 'paid_at' => '2026-12-22 04:30:00', 'payment_detail' => '{"source":"woocommerce"}' ] );
+	$check( 'D12 從 WooCommerce 匯入的訂單，付款時間存的是 UTC：升級後付款照樣自動開立', [ '', [ 'issue' => true ], [ 'issued' ] ], [ $note(), $event( 'pending', 'processing' ), $column( 'status' ) ] );
 	$start();
 	$since = static fn (): mixed => get_option( 'ys_ec_giveme_auto_since' );
-	$forget = static function (): void {
-		wpdb::$tables['wp_options'] = array_values( array_filter( wpdb::$tables['wp_options'], static fn ( array $row ): bool => 'ys_ec_giveme_auto_since' !== $row['option_name'] ) );
-		YSInvoiceRegistry::reset();
-	};
-	YSInvoiceRegistry::reset();
-	YSInvoiceRegistry::init();
-	$check( 'D9 升級時間記過就不再改', (string) $upgraded, $since() );
-	$forget();
+	$near  = static fn ( int $from ): bool => is_numeric( $since() ) && (int) $since() >= $from && (int) $since() <= time();
+	$mode  = static fn ( string $mode ): array => [ 'mode' => $mode ] + get_option( 'ys_ec_invoice_settings' );
+	$set_option( 'ys_ec_invoice_settings', $mode( 'auto' ) );
+	$check( 'D9 開立模式一直是自動：開始時間記過就不再改', (string) $upgraded, $since() );
 	$now = time();
-	YSInvoiceRegistry::init();
-	$check( 'D10 沒記過：第一次載入時記下現在', true, (int) $since() >= $now && (int) $since() <= time() );
-	$forget();
-	foreach ( wpdb::$tables['wp_options'] as $index => $row ) {
-		if ( 'ys_provider_ys_giveme_enabled' === $row['option_name'] ) {
-			wpdb::$tables['wp_options'][ $index ]['option_value'] = '0';
-		}
-	}
-	YSInvoiceRegistry::init();
-	$check( 'D11 Giveme 沒有啟用：先不記', false, $since() );
+	$set_option( 'ys_ec_giveme_auto_since', null );
+	$check( 'D10 沒記過：第一次載入時記下現在', true, $near( $now ) );
+	$start();
+	$set_option( 'ys_provider_ys_giveme_enabled', '0' );
+	$check( 'D11 Giveme 沒有啟用：不留開始時間', '0', $since() );
+	$now = time();
+	$set_option( 'ys_provider_ys_giveme_enabled', '1' );
+	$check( 'D13 Giveme 停用一陣子再啟用：重新記', true, $near( $now ) );
+
+	$start();
+	$set_option( 'ys_ec_invoice_settings', $mode( 'manual' ) );
+	$check( 'D14 開立模式改成手動：不留開始時間，付款後不送，訂單頁沒有說明', [ '0', [], [], '' ], [ $since(), $event( 'pending', 'processing' ), $sent(), $note() ] );
+	$now = time();
+	$set_option( 'ys_ec_invoice_settings', $mode( 'auto' ) );
+	$check( 'D15 改回自動：重新記開始時間', true, $near( $now ) );
+	$check( 'D16 改回自動以前付款的訂單，完成時不送，訂單頁用灰字說明', [ [ 'issue' => true ], [], [], '[muted]' . $before_text ], [ $event( 'processing', 'completed' ), $sent(), $column( 'status' ), $note() ] );
+	wpdb::$tables['wp_ys_ec_orders'][78]['paid_at'] = wp_date( 'Y-m-d H:i:s', time() + 5 );
+	$check( 'D17 改回自動以後付款的訂單照常自動開立', [ [ 'issue' => true ], [ 'issued' ] ], [ $event( 'pending', 'processing' ), $column( 'status' ) ] );
 
 	// ── E：送出前讀不到資料 ──
 	foreach ( [ 'wp_options' => '設定', 'wp_ys_ec_orders' => '訂單', 'wp_ys_ec_invoices' => '發票紀錄' ] as $table => $name ) {
@@ -553,15 +698,18 @@ namespace {
 	$issued();
 	$GLOBALS['giveme_replies'] = [ $rejected ];
 	$check( 'F2 Giveme 明確說不能作廢：維持已開立', [ [ 'void' => true ], [ 'issued' ], true ], [ $event( 'processing', 'cancelled' ), $column( 'status' ), str_contains( $column( 'error_message' )[0] ?? '', 'Giveme 沒有接受這次作廢：字軌已用完' ) ] );
-	$check( 'F3 Giveme 明確說不能作廢：店家可以再按', [ true, [ 'voided' ] ], [ $press_off()['success'], $column( 'status' ) ] );
+	$check( 'F10 Giveme 明確說不能作廢：訂單頁用紅字寫原因，顧客看不到', [ '[danger]Giveme 沒有接受這次作廢：字軌已用完', [] ], [ $note(), $private() ] );
+	$check( 'F3 Giveme 明確說不能作廢：店家可以再按，作廢後說明消失', [ true, [ 'voided' ], '' ], [ $press_off()['success'], $column( 'status' ), $note() ] );
 	$issued();
 	$GLOBALS['giveme_replies'] = [ $ip_reply ];
 	$event( 'processing', 'cancelled' );
-	$check( 'F9 自動作廢時主機 IP 不在白名單：寫原因和下一步，店家改好再按就作廢', [ true, true, [ 'voided' ] ], [ str_contains( $column( 'error_message' )[0] ?? '', "Giveme 沒有接受這次作廢{$ip_text}作廢。" ), $press_off()['success'], $column( 'status' ) ] );
+	$check( 'F9 自動作廢時主機 IP 不在白名單：訂單頁寫原因和下一步，顧客看不到', [ "[danger]Giveme 沒有接受這次作廢{$ip_text}作廢。", [] ], [ $note(), $private() ] );
+	$check( 'F11 店家改好再按就作廢，說明消失', [ true, [ 'voided' ], '' ], [ $press_off()['success'], $column( 'status' ), $note() ] );
 	foreach ( array_diff_key( $unclear, [ '寫成功但沒有發票號碼' => 1 ] ) as $name => $answer ) {
 		$issued();
 		$GLOBALS['giveme_replies'] = [ $answer ];
 		$check( "F4 自動作廢{$name}：維持已開立", [ [ 'void' => true ], [ 'issued' ] ], [ $event( 'processing', 'cancelled' ), $column( 'status' ) ] );
+		$check( "F12 自動作廢{$name}：訂單頁請店家到 Giveme 後台查，顧客看不到", [ '[danger]' . $void_text, [] ], [ $note(), $private() ] );
 		$replayed = [] !== $last && $again();
 		$event( 'cancelled', 'refunded', 1 );
 		$result = $press_off();
@@ -576,9 +724,68 @@ namespace {
 	$db                 = $GLOBALS['wpdb'];
 	wpdb::$broken_table = 'wp_options';
 	$check( 'F7 讀不到設定：這次不送作廢', [ [ 'dispatch_outcome' => 'not_attempted' ], [] ], [ YSInvoiceRegistry::get( 'giveme' )->void_invoice_effect_exact( 'AB12345678', '訂單取消', $db, $fence( $db ) ), $sent() ] );
+	$issued();
+	$event( 'processing', 'refunded' );
+	$set_status( 'pending' );
+	$check( 'F13 退款作廢後重新付款：再自動開立一張', [ [ 'issue' => true ], [ 'voided', 'issued' ] ], [ $event( 'pending', 'processing' ), $column( 'status' ) ] );
+	$issued();
+	delete_option( 'ys_ec_giveme_closed_before' );
+	$check( 'F14 還沒記下升級前取消的訂單：試過都不送，訂單頁說可以再按一次', [ [ 'void' => false ], [], '[danger]作廢沒有送出，可以再按一次作廢。' ], [ $event( 'processing', 'cancelled' ), $sent(), $note() ] );
 	$start( [], [ 501 => '1' ], [ 'auto_void_on_cancel' => false ] );
 	$press();
 	$check( 'F8 沒有開「取消訂單自動作廢」：不送', [ [], [ 'addB2C' ] ], [ $event( 'processing', 'cancelled' ), $sent() ] );
+
+	// ── K：升級前就取消或退款 ──
+	$closed = static fn (): mixed => get_option( 'ys_ec_giveme_closed_before' );
+	// 手動開立一張、訂單變成 $status 之後才升級；升級前的那件事升級後才處理到。
+	$closed_first = static function ( string $status ) use ( $issued, $set_status, $set_option ): void {
+		$issued();
+		$set_status( $status );
+		$set_option( 'ys_ec_giveme_closed_before', null );
+	};
+	$closed_first( 'cancelled' );
+	$kept = json_decode( $column( 'raw_response' )[0], true );
+	$check( 'K1 升級時記下已取消、發票還是已開立的訂單', [ 78 => 'cancelled' ], $closed() );
+	$check( 'K2 還沒處理到那件事時，訂單頁就用灰字說明', '[muted]' . $closed_text, $note() );
+	$check( 'K3 升級前取消：不送、這件事收掉、維持已開立、開立時的回應還在', [ [ 'void' => true ], [], [ 'issued' ], $kept ], [ $event( 'processing', 'cancelled' ), $sent(), $column( 'status' ), json_decode( $column( 'raw_response' )[0], true ) ] );
+	$check( 'K4 升級前取消：重送也不送，訂單頁用灰字說明，顧客看不到', [ true, [], '[muted]' . $closed_text, [] ], [ $again(), $sent(), $note(), $private() ] );
+	$GLOBALS['giveme_replies'] = [ $rejected ];
+	$press_off();
+	$check( 'K5 店家按作廢被拒：改寫被拒的原因', '[danger]Giveme 沒有接受這次作廢：字軌已用完', $note() );
+	$check( 'K6 店家可以按作廢，作廢後說明消失', [ true, [ 'voided' ], '' ], [ $press_off()['success'], $column( 'status' ), $note() ] );
+	$closed_first( 'refunded' );
+	$check( 'K7 升級前退款：不送，說明寫退款', [ [ 'void' => true ], [], '[muted]' . str_replace( '取消', '退款', $closed_text ) ], [ $event( 'processing', 'refunded' ), $sent(), $note() ] );
+	$closed_first( 'cancelled' );
+	$event( 'processing', 'cancelled' );
+	$check( 'K8 升級前取消、升級後退款：照常作廢', [ [ 'void' => true ], [ 'cancelInvoice' ], [ 'voided' ], '' ], [ $event( 'cancelled', 'refunded' ), $sent(), $column( 'status' ), $note() ] );
+	$issued();
+	$check( 'K9 升級時還沒取消：沒有記下', [], $closed() );
+	$set_status( 'cancelled' );
+	$set_option( 'ys_ec_giveme_auto_since', null );
+	$check( 'K10 升級後才取消：不補記，照常作廢', [ [], '', [ 'void' => true ], [ 'cancelInvoice' ] ], [ $closed(), $note(), $event( 'processing', 'cancelled' ), $sent() ] );
+	$closed_first( 'cancelled' );
+	$press_off();
+	$set_option( 'ys_ec_giveme_closed_before', null );
+	$check( 'K11 升級前取消而且已經作廢：不用記', [], $closed() );
+	$issued();
+	$set_status( 'cancelled' );
+	wpdb::$broken_table = 'wp_ys_ec_invoices';
+	$set_option( 'ys_ec_giveme_closed_before', null );
+	wpdb::$broken_table = '';
+	$db                 = $GLOBALS['wpdb'];
+	$check( 'K12 升級時讀不到發票紀錄：先不記，這次也不送作廢', [ false, [ 'dispatch_outcome' => 'not_attempted' ], [] ], [ $closed(), YSInvoiceRegistry::get( 'giveme' )->void_invoice_effect_exact( 'AB12345678', '訂單狀態變更為 cancelled', $db, $fence( $db ) ), $sent() ] );
+	YSInvoiceRegistry::reset();
+	YSInvoiceRegistry::init();
+	$check( 'K13 下一次讀得到就補記', [ 78 => 'cancelled' ], $closed() );
+	$closed_first( 'cancelled' );
+	$set_option( 'ys_ec_invoice_settings', $mode( 'manual' ) );
+	$check( 'K14 開立模式是手動：一樣不送、用灰字說明', [ [ 'void' => true ], [], '[muted]' . $closed_text ], [ $event( 'processing', 'cancelled' ), $sent(), $note() ] );
+	$closed_first( 'cancelled' );
+	$set_status( 'processing' );
+	$check( 'K15 升級前取消、升級後恢復處理：沒有說明', '', $note() );
+	$closed_first( 'cancelled' );
+	wpdb::$tables['wp_ys_ec_invoices'][ array_key_first( wpdb::$tables['wp_ys_ec_invoices'] ) ]['provider'] = 'other';
+	$check( 'K16 發票是別家開的：沒有說明', '', $note() );
 
 	// ── G：課稅別不只一種 ──
 	$start( [], [ 501 => '1', 502 => '3' ] );

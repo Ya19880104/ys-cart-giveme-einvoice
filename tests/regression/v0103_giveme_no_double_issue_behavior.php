@@ -335,7 +335,7 @@ namespace {
 	$ip = '：網站主機的 IP（203.0.113.10）還沒有加入 Giveme 的白名單。請聯絡 Giveme 把這個 IP 加進去，再回到這張訂單按一次';
 	$check( 'E8 作廢和查詢被拒絕：寫原因和下一步', [ "Giveme 沒有接受這次作廢{$ip}作廢。", "Giveme 沒有接受這次查詢{$ip}查詢。" ],
 		[ $answer( 'void_invoice', $refuse( 'IP不在白名單!IP:203.0.113.10' ) ), $answer( 'query_invoice', $refuse( 'IP不在白名單!IP:203.0.113.10' ) ) ] );
-	$void_unclear = '沒有收到 Giveme 的明確回覆，這張發票可能已經作廢。請先到 Giveme 後台查，還沒作廢再按一次作廢。';
+	$void_unclear = '沒有收到 Giveme 的明確回覆，這張發票可能已經作廢。請到 Giveme 後台查，還沒作廢就直接在 Giveme 後台作廢。';
 	$check( 'E9 作廢沒有明確回覆：請店家先到 Giveme 後台查', array_fill( 0, 4, $void_unclear ),
 		[ $answer( 'void_invoice', new WP_Error( 'timed out' ) ), $answer( 'void_invoice', $reply( 'Bad Gateway', 502 ) ), $answer( 'void_invoice', $reply( '<html>' ) ), $answer( 'void_invoice', $reply( '{"msg":"processing"}' ) ) ] );
 	$check( 'E10 查詢沒有明確回覆：請店家稍後再查', array_fill( 0, 2, '沒有收到 Giveme 的明確回覆，請稍後再查一次。' ),

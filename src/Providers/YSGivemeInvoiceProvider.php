@@ -9,6 +9,7 @@ namespace YangSheep\GivemeEInvoice\Providers;
 
 defined( 'ABSPATH' ) || exit;
 
+use YangSheep\Ecommerce\Admin\YSOrderAdmin;
 use YangSheep\Ecommerce\Invoice\YSInvoiceProviderInterface;
 use YangSheep\Ecommerce\Models\YSInvoice;
 use YangSheep\Ecommerce\Utils\YSCrypto;
@@ -26,10 +27,13 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 
 	protected const UNCLEAR_RESULT = '沒有收到 Giveme 的明確回覆，這張發票可能已經開立。請先到 Giveme 後台查：已經開立，回訂單頁按「已在發票平台手動開立」；沒有開立，再按一次開立。';
 
-	protected const UNCLEAR_VOID = '沒有收到 Giveme 的明確回覆，這張發票可能已經作廢。請先到 Giveme 後台查，還沒作廢再按一次作廢。';
+	protected const UNCLEAR_VOID = '沒有收到 Giveme 的明確回覆，這張發票可能已經作廢。請到 Giveme 後台查，還沒作廢就直接在 Giveme 後台作廢。';
 
 	/** 自動開立決定不送出時，寫在回應內容的記號。 */
 	protected const NOT_SENT = [ 'giveme' => 'not_sent' ];
+
+	/** YS CART 3.0.2 以前，顧客的訂單頁會印出發票紀錄的說明，只留這一句。 */
+	private const NOT_ISSUED_YET = '發票還沒有開立，店家會處理。';
 
 	private const UNCLEAR_QUERY = '沒有收到 Giveme 的明確回覆，請稍後再查一次。';
 
@@ -255,12 +259,21 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	/**
 	 * 這張訂單之前送出時是不是中斷，或沒有收到明確結果。Giveme 認不出重複的請求，這種不能自動再送。
 	 *
+	 * 先看 Giveme 的回應；沒有送出的，回應是空的 []。中途中斷的沒有回應，看 YS CART 寫的說明。
+	 *
 	 * @param array<int,object> $invoices 這張訂單的發票紀錄。
 	 */
 	protected static function may_be_issued( array $invoices ): bool {
 		foreach ( $invoices as $invoice ) {
+			if ( self::ID !== $invoice->provider || 'failed' !== $invoice->status ) {
+				continue;
+			}
+
+			$raw   = json_decode( (string) ( $invoice->raw_response ?? '' ), true );
 			$error = (string) ( $invoice->error_message ?? '' );
-			if ( self::ID === $invoice->provider && ( str_contains( $error, self::UNCLEAR_RESULT ) || 1 === preg_match( '/^(?:pending_timeout|Giveme API (?:network|parse)_error)/', $error ) ) ) {
+			if ( ( is_array( $raw ) && [] !== $raw && self::NOT_SENT !== $raw && ! YSGivemeApiResponse::from_json( (string) $invoice->raw_response )->is_conclusive() )
+				|| str_contains( $error, self::UNCLEAR_RESULT )
+				|| 1 === preg_match( '/^(?:pending_timeout|Giveme API (?:network|parse)_error)/', $error ) ) {
 				return true;
 			}
 		}
@@ -301,7 +314,12 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			YSInvoice::update( (int) $invoice_id, [ 'retry_count' => 99 ] );
 		}
 
-		if ( str_contains( (string) ( $invoice['error_message'] ?? '' ), self::UNCLEAR_RESULT ) ) {
+		$error = (string) ( $invoice['error_message'] ?? '' );
+		if ( ! YSGivemePlugin::supports_auto() ) {
+			// 完整原因寫進訂單紀錄給店家看。
+			YSOrderAdmin::log_order_event( (int) $order_id, 'invoice_failed', [ 'message' => $error ] );
+			YSInvoice::update( (int) $invoice_id, [ 'error_message' => self::NOT_ISSUED_YET ] );
+		} elseif ( str_contains( $error, self::UNCLEAR_RESULT ) ) {
 			// 自動開立的紀錄前面多了 YS CART 的記號，畫面會說成「供應商拒絕開立」，這裡只留說明。
 			YSInvoice::update( (int) $invoice_id, [ 'error_message' => self::UNCLEAR_RESULT ] );
 		}

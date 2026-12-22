@@ -78,18 +78,22 @@ final class YSGivemePlugin {
 			return;
 		}
 
+		$auto = self::supports_auto();
+		if ( $auto ) {
+			YSGivemeAutoInvoiceProvider::track_start( self::is_enabled() );
+		}
+
 		if ( ! self::is_enabled() ) {
 			return;
 		}
 
-		// YS CART 只替實作這個介面的供應商自動開立、自動作廢；沒有這個介面的版本沿用原本的供應商。
-		if ( ! interface_exists( YSInvoiceExactEffectProviderInterface::class ) ) {
-			\YangSheep\Ecommerce\Invoice\YSInvoiceRegistry::register( new YSGivemeInvoiceProvider() );
-			return;
-		}
+		\YangSheep\Ecommerce\Invoice\YSInvoiceRegistry::register( $auto ? new YSGivemeAutoInvoiceProvider() : new YSGivemeInvoiceProvider() );
+	}
 
-		YSGivemeAutoInvoiceProvider::remember_start();
-		\YangSheep\Ecommerce\Invoice\YSInvoiceRegistry::register( new YSGivemeAutoInvoiceProvider() );
+	/** 這個版本的 YS CART 能不能自動開立、自動作廢。3.0.2 以前，顧客的訂單頁會直接印出失敗原因，自動作廢失敗後也不能再按作廢，所以維持手動。 */
+	public static function supports_auto(): bool {
+		return interface_exists( YSInvoiceExactEffectProviderInterface::class )
+			&& defined( 'YS_ECOMMERCE_VERSION' ) && version_compare( YS_ECOMMERCE_VERSION, '3.0.2', '>=' );
 	}
 
 	public function filter_invoice_provider_settings_url( string $url, string $provider_id, object $provider ): string {

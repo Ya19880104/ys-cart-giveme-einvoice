@@ -9,37 +9,68 @@ namespace YangSheep\GivemeEInvoice\Providers;
 
 defined( 'ABSPATH' ) || exit;
 
+use YangSheep\Ecommerce\Invoice\YSInvoiceErrorDisplay;
 use YangSheep\Ecommerce\Invoice\YSInvoiceExactEffectProviderInterface;
+use YangSheep\Ecommerce\Models\YSInvoice;
+use YangSheep\Ecommerce\Models\YSOrder;
 use YangSheep\Ecommerce\Services\Checkout\YSCheckoutTransactionFence;
 
 /**
  * 付款後自動開立、取消訂單自動作廢。組內容、送出、判斷結果都和手動相同（YSGivemeInvoiceProvider）。
  *
- * YS CART 從 2.60 起才有這個介面，所以另外成一個類別；沒有這個介面時不能載入這個檔案。
+ * 較早的 YS CART 沒有這個介面，所以另外成一個類別；沒有這個介面時不能載入這個檔案。
  * 類別名稱會存進 YS CART 等待中的發票工作（例如付款後幾天才開立），改名會讓那些工作送不出去。
  */
 final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implements YSInvoiceExactEffectProviderInterface {
 
-	/** 從什麼時候開始自動開立（時間戳）。 */
+	/** 從什麼時候開始自動開立（時間戳）；現在沒有自動開立時是 0。 */
 	public const OPTION_SINCE = 'ys_ec_giveme_auto_since';
 
-	public const PAID_BEFORE_START = '這張訂單在升級前就付款，沒有自動開立；確認沒有開過發票後再按開立。';
+	/** 升級當下已經取消、退款或付款失敗，發票卻還是已開立的訂單：訂單編號 => 當時的狀態。 */
+	private const OPTION_CLOSED = 'ys_ec_giveme_closed_before';
+
+	public const PAID_BEFORE_START = '這張訂單在開始自動開立之前就付款，沒有自動開立；確認沒有開過發票後再按開立。';
 
 	/** @var array<string,mixed>|null 自動處理時，從 YS CART 指定的連線讀到的設定。 */
 	private ?array $effect_settings = null;
 
-	/** 記下開始自動開立的時間，只記一次。 */
-	public static function remember_start(): void {
-		if ( false === get_option( self::OPTION_SINCE ) ) {
-			add_option( self::OPTION_SINCE, time() );
+	/**
+	 * 記下從什麼時候開始自動處理。每次載入供應商時都會呼叫。
+	 *
+	 * 開立模式改成手動、或 Giveme 停用過，之後再開始自動開立時重新記：中間付款的訂單，店家可能已經在 Giveme 後台開過。
+	 */
+	public static function track_start( bool $enabled ): void {
+		if ( $enabled && false === get_option( self::OPTION_CLOSED ) ) {
+			self::remember_closed_orders();
+		}
+
+		// 直接讀發票設定：每個請求都會走到這裡，不為了一個值載入發票管理器。沒有存過時，YS CART 的預設是手動。
+		$auto  = $enabled && 'auto' === ( ( (array) get_option( 'ys_ec_invoice_settings', [] ) )['mode'] ?? '' );
+		$since = (int) get_option( self::OPTION_SINCE, -1 );
+		if ( $auto ? $since <= 0 : 0 !== $since ) {
+			update_option( self::OPTION_SINCE, $auto ? time() : 0 );
 		}
 	}
 
 	/** 這張訂單是不是在開始自動開立之前就付款；店家可能已經在 Giveme 後台開過。看不出付款時間時看成立時間，都看不出來也算。 */
 	public static function paid_before_start( object $order, int $since ): bool {
-		$paid_at = \DateTimeImmutable::createFromFormat( 'Y-m-d H:i:s', (string) ( ( $order->paid_at ?? '' ) ?: ( $order->created_at ?? '' ) ), wp_timezone() );
+		return ( YSOrder::paid_at_timestamp( $order ) ?? YSOrder::created_at_timestamp( $order ) ?? 0 ) < $since;
+	}
 
-		return false === $paid_at || $paid_at->getTimestamp() < $since;
+	/**
+	 * 訂單頁：發票還是已開立時，說明為什麼沒有作廢。
+	 *
+	 * @return array{0:string,1:string} 說明和樣式；沒有要說明的，說明是空字串。
+	 */
+	public static function void_note( object $order, object $invoice ): array {
+		$closed  = get_option( self::OPTION_CLOSED, [] )[ (int) $invoice->order_id ] ?? '';
+		$skipped = self::closed_before_note( $closed );
+		$reason  = self::void_reason( (string) ( $invoice->error_message ?? '' ) );
+		if ( '' === $reason && $closed === ( $order->status ?? null ) ) {
+			$reason = $skipped;
+		}
+
+		return [ $reason, $reason === $skipped ? 'muted' : 'danger' ];
 	}
 
 	/**
@@ -57,7 +88,7 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 			return [ 'dispatch_outcome' => self::DISPATCH_NOT_ATTEMPTED ];
 		}
 
-		if ( [] === $orders || self::paid_before_start( $orders[0], (int) ( $since[0]->option_value ?? PHP_INT_MAX ) ) ) {
+		if ( [] === $orders || self::paid_before_start( $orders[0], (int) ( $since[0]->option_value ?? 0 ) ?: PHP_INT_MAX ) ) {
 			return self::not_sent( self::PAID_BEFORE_START );
 		}
 		if ( self::may_be_issued( $invoices ) ) {
@@ -75,8 +106,20 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 	 */
 	public function void_invoice_effect_exact( string $invoice_number, string $reason, object $db, array $session_fence ): array {
 		$settings = self::read( $db, $session_fence, $session_fence['consumer_tables']['options'], 'option_name', self::OPTION_SETTINGS );
-		if ( null === $settings ) {
+		$closed   = self::read( $db, $session_fence, $session_fence['consumer_tables']['options'], 'option_name', self::OPTION_CLOSED );
+		$invoices = self::read( $db, $session_fence, $session_fence['consumer_tables']['invoices'], 'invoice_number', $invoice_number );
+		if ( null === $settings || null === $invoices || null === $closed || [] === $closed ) {
 			return [ 'dispatch_outcome' => self::DISPATCH_NOT_ATTEMPTED ];
+		}
+
+		// 升級前就取消或退款的訂單，店家可能已經自己處理過這張發票。升級後狀態又變了（取消後才退款）的照常作廢。
+		$closed = (array) @unserialize( (string) $closed[0]->option_value, [ 'allowed_classes' => false ] );
+		foreach ( $invoices as $invoice ) {
+			$status = $closed[ (int) $invoice->order_id ] ?? '';
+			if ( self::ID === $invoice->provider && '' !== $status && str_ends_with( $reason, " {$status}" ) ) {
+				// 回「失敗」YS CART 才會收掉這件事，店家也能再按作廢；開立時的回應原樣帶回去。
+				return self::confirmed( [ 'success' => false, 'raw' => (array) json_decode( (string) $invoice->raw_response, true ), 'error' => self::closed_before_note( $status ) ] );
+			}
 		}
 
 		$result = $this->with_settings( $settings, fn (): array => parent::void_invoice( $invoice_number, $reason ) );
@@ -135,6 +178,37 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 		$rows = $db->get_results( $db->prepare( "SELECT * FROM {$table} WHERE {$column} = " . ( is_int( $value ) ? '%d' : '%s' ) . ' AND ' . YSCheckoutTransactionFence::sql( $session_fence ), $value, ...$fence ) );
 
 		return is_array( $rows ) && '' === (string) $db->last_error && YSCheckoutTransactionFence::session_matches( $db, $session_fence ) ? $rows : null;
+	}
+
+	/** 記下已經取消、退款或付款失敗，發票卻還是已開立的訂單。讀不到就先不記，下一個請求再試；記下以前，自動作廢不送出。 */
+	private static function remember_closed_orders(): void {
+		global $wpdb;
+		$invoices = YSInvoice::table();
+		$orders   = YSOrder::table();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL -- 表名由 YS CART 提供。
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT i.order_id, o.status FROM {$invoices} i INNER JOIN {$orders} o ON o.id = i.order_id WHERE i.provider = %s AND i.status = 'issued' AND o.status IN ('cancelled','refunded','failed')", self::ID ) );
+		if ( is_array( $rows ) && '' === (string) $wpdb->last_error ) {
+			add_option( self::OPTION_CLOSED, array_column( $rows, 'status', 'order_id' ) );
+		}
+	}
+
+	/** 升級前就取消或退款，所以沒有自動作廢的說明。 */
+	private static function closed_before_note( string $status ): string {
+		return '' === $status ? '' : sprintf( '這張訂單在升級前就%s了，發票沒有自動作廢。要作廢請按「作廢」；已經在 Giveme 後台作廢的不用再按。', [ 'refunded' => '退款', 'failed' => '付款失敗' ][ $status ] ?? '取消' );
+	}
+
+	/** 作廢沒有成功時，YS CART 記在發票上的原因。 */
+	private static function void_reason( string $error ): string {
+		if ( 1 !== preg_match( '/^ys_exact_invoice_dispatch:v1:void:[0-9a-f]{64}:(\w+)(?:\n(.*))?$/Ds', $error, $match ) ) {
+			return '';
+		}
+
+		return match ( $match[1] ) {
+			'confirmed_failure'            => $match[2] ?? '',
+			'indeterminate_after_dispatch' => self::UNCLEAR_VOID,
+			'not_attempted'                => YSInvoiceErrorDisplay::text( $error ),
+			default                        => '',
+		};
 	}
 
 	/**

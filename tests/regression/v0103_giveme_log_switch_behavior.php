@@ -4,6 +4,8 @@
  *
  *   A  關閉時：成功的送出和回應都不寫；失敗的回應、連線錯誤、HTTP 錯誤照樣寫。
  *   B  開啟時：每次送出和回應都寫；帳號、密碼、簽章、電話、地址、Email、姓名、載具都遮住，回應文字裡帶到的也遮。
+ *   C  設定頁「目前請在訂單頁手動開立」的說明：YS CART 限定供應商介面、版本在 3.0.2 以前時才出現；
+ *      發票設定開著自動開立或自動作廢時，多說要先關閉。
  *
  * 不連資料庫、不上網：設定、HTTP、日誌是替身；供應商與 API 用戶端是真的。
  *
@@ -62,6 +64,7 @@ namespace {
 	require_once YS_GIVEME_EINVOICE_DIR . 'src/autoload.php';
 
 	use YangSheep\Ecommerce\Utils\YSLogger;
+	use YangSheep\GivemeEInvoice\Admin\YSGivemeAdmin;
 	use YangSheep\GivemeEInvoice\Providers\YSGivemeInvoiceProvider;
 
 	$pass  = 0;
@@ -130,6 +133,19 @@ namespace {
 	$check( 'B8 失敗回應的文字帶到姓名、載具與 Email：遮住，其他文字留著', [ '*** 的手機條碼 *** 或 *** 有誤', '*** 的手機條碼 *** 或 *** 有誤' ], [ $rows[1][3]['message'] ?? null, $rows[1][3]['raw']['msg'] ?? null ] );
 	$every = $text( [ ...$run( '1', $ok, $issue( $order ) ), ...$run( '1', $bad, $void ), ...$run( '1', new WP_Error( 'x' ), $query ), ...$run( '1', '{"success":"false","msg":"acct-4321 / demo-pass-9 登入失敗"}', $query ) ] );
 	$check( 'B9 任何一筆都沒有帳號和密碼', [ false, false ], [ str_contains( $every, 'acct-4321' ), str_contains( $every, 'demo-pass-9' ) ] );
+
+	// ── C：手動開立的說明 ──
+	$check( 'C1 YS CART 沒有供應商介面限制：不顯示', '', YSGivemeAdmin::manual_issue_hint() );
+	eval( 'namespace YangSheep\Ecommerce\Invoice; interface YSInvoiceExactEffectProviderInterface {} final class YSInvoiceManager { public static function get_settings(): array { return $GLOBALS["giveme_invoice_settings"]; } }' );
+	$hint = static function ( string $mode, bool $auto_void ): string {
+		$GLOBALS['giveme_invoice_settings'] = [ 'mode' => $mode, 'auto_void_on_cancel' => $auto_void ];
+		return YSGivemeAdmin::manual_issue_hint();
+	};
+	$close = '目前請在訂單頁手動開立；發票設定的「自動開立」與「取消訂單自動作廢」請先關閉。';
+	$check( 'C2 手動開立、不自動作廢：只請店家手動開立', '目前請在訂單頁手動開立。', $hint( 'manual', false ) );
+	$check( 'C3 自動開立開著、自動作廢開著、兩個都開：請先關閉', [ $close, $close, $close ], [ $hint( 'auto', false ), $hint( 'manual', true ), $hint( 'auto', true ) ] );
+	define( 'YS_ECOMMERCE_VERSION', '3.0.2' );
+	$check( 'C4 YS CART 3.0.2 以上會自動處理：不顯示', [ '', '' ], [ $hint( 'manual', false ), $hint( 'auto', true ) ] );
 
 	echo "RESULT {$pass} passed, {$fail} failed\n";
 	exit( $fail > 0 ? 1 : 0 );
