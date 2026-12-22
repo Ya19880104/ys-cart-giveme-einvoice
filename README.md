@@ -1,6 +1,6 @@
 # YS CART Giveme E-Invoice
 
-**v0.1.3 | Bundled YS Plugin Hub Client 2.0.11**
+**v0.1.4 | Bundled YS Plugin Hub Client 2.0.11**
 
 Independent YS CART invoice provider addon for Giveme electronic invoices.
 
