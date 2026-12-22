@@ -391,7 +391,7 @@ namespace {
 		'寫成功但沒有發票號碼' => $reply( '{"success":"true"}' ),
 	];
 	$rejected = $reply( '{"success":"false","msg":"字軌已用完"}' );
-	$ip_text  = '：網站主機的 IP 還沒有加入 Giveme 的白名單。請聯絡 Giveme 把主機 IP 加進去，再回到這張訂單按一次';
+	$ip_text  = '：網站主機的 IP（203.0.113.10）還沒有加入 Giveme 的白名單。請聯絡 Giveme 把這個 IP 加進去，再回到這張訂單按一次';
 	$ip_reply = $reply( '{"msg":"IP不在白名單!IP:203.0.113.10","success":"false"}' );
 
 	if ( ! $exact ) {
