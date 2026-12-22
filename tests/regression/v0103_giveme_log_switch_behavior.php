@@ -46,7 +46,6 @@ namespace {
 	function get_option( string $key, mixed $default = false ): mixed {
 		$settings = [ 'uncode' => '12345678', 'idno' => 'acct-4321', 'password' => 'demo-pass-9' ];
 		return match ( $key ) {
-			'ys_ec_giveme_enabled'  => '1',
 			'ys_ec_giveme_settings' => null === $GLOBALS['giveme_debug'] ? $settings : $settings + [ 'debug_log' => $GLOBALS['giveme_debug'] ],
 			default                 => $default,
 		};

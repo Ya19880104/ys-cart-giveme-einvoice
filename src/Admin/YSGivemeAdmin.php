@@ -23,6 +23,7 @@ use YangSheep\GivemeEInvoice\YSGivemePlugin;
 final class YSGivemeAdmin {
 
 	public const OPTION_SETTINGS = 'ys_ec_giveme_settings';
+	/** 設定頁啟用開關的欄位名稱。0.1.2 以前也用這個名稱另外存一份在 wp_options，現在不讀也不改。 */
 	public const OPTION_ENABLED  = 'ys_ec_giveme_enabled';
 
 	public const NONCE_ACTION     = 'ys_ec_save_giveme_settings';
@@ -76,7 +77,7 @@ final class YSGivemeAdmin {
 		$provider = self::resolve_provider();
 		$fields   = self::resolve_settings_fields( $provider );
 		$settings = self::resolve_settings( $provider );
-		$enabled  = self::is_provider_enabled();
+		$enabled  = YSGivemePlugin::is_enabled();
 		$notice   = self::resolve_notice();
 
 		YSAdminApp::open(
@@ -116,15 +117,12 @@ final class YSGivemeAdmin {
 
 		update_option( self::OPTION_SETTINGS, self::prepare_settings_for_storage( $sanitized ), true );
 
-		$enabled = ! empty( $raw[ self::OPTION_ENABLED ] ) ? '1' : '0';
-		$saved   = self::sync_provider_lifecycle( '1' === $enabled );
-		if ( $saved ) {
-			// 核心拒絕寫入時，保留發票供應商仍會讀取的舊開關。
-			update_option( self::OPTION_ENABLED, $enabled, true );
-		}
+		$enabled    = ! empty( $raw[ self::OPTION_ENABLED ] );
+		// 舊核心沒有回傳結果，只有明確的 false 代表寫入失敗。
+		$saved      = false !== YSProviderLifecycleState::set_provider_enabled( 'ys_giveme', $enabled, YSGivemePlugin::manifest() );
 		$page       = self::MENU_SLUG;
 		$notice_key = $saved ? 'ys_ec_giveme_saved' : 'ys_ec_giveme_save_failed';
-		if ( $saved && '1' !== $enabled && self::has_provider_lifecycle() ) {
+		if ( $saved && ! $enabled ) {
 			// YS CART 只替啟用中的供應商註冊設定頁，關閉後導回設定頁會是「沒有存取權限」。
 			$page       = self::providers_page();
 			$notice_key = self::DISABLED_NOTICE_ARG;
@@ -150,37 +148,9 @@ final class YSGivemeAdmin {
 		return new YSGivemeInvoiceProvider();
 	}
 
-	private static function is_provider_enabled(): bool {
-		if ( class_exists( '\YangSheep\Ecommerce\Core\Provider\YSProviderLifecycleState' ) ) {
-			return \YangSheep\Ecommerce\Core\Provider\YSProviderLifecycleState::is_provider_enabled(
-				'ys_giveme',
-				YSGivemePlugin::manifest()
-			);
-		}
-
-		return '1' === (string) get_option( self::OPTION_ENABLED, '0' );
-	}
-
-	private static function has_provider_lifecycle(): bool {
-		return is_callable( [ YSProviderLifecycleState::class, 'set_provider_enabled' ] );
-	}
-
 	/** 列出電子發票供應商的 YS CART 頁面；較早的版本和金物流放在同一頁。 */
 	private static function providers_page(): string {
 		return method_exists( YSProviderAdmin::class, 'render_invoice' ) ? 'ys-ec-invoice-providers' : 'ys-ec-providers';
-	}
-
-	private static function sync_provider_lifecycle( bool $enabled ): bool {
-		if ( ! self::has_provider_lifecycle() ) {
-			return true;
-		}
-
-		// 舊核心沒有回傳結果，只有明確的 false 代表寫入失敗。
-		return false !== YSProviderLifecycleState::set_provider_enabled(
-			'ys_giveme',
-			$enabled,
-			YSGivemePlugin::manifest()
-		);
 	}
 
 	/**

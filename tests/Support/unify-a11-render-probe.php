@@ -59,6 +59,8 @@ namespace {
 	$_GET = [ 'page' => $config['page'] ] + $a11_case['get']; $_POST = [];
 	$a11_actions = $a11_filters = []; $a11_writes = $a11_http = 0;
 	define( $config['constant'], rtrim( $addon_root, '/\\' ) . '/' );
+	define( 'YS_GIVEME_EINVOICE_VERSION', 'test' );
+	define( 'YS_GIVEME_EINVOICE_BASENAME', 'ys-cart-giveme-einvoice/ys-cart-giveme-einvoice.php' );
 	if ( 'core2' === $a11_mode ) {
 		eval( 'namespace YangSheep\\Ecommerce\\Admin; final class YSAdminAssets {}' );
 	} elseif ( 'missing-class' !== $a11_mode ) {

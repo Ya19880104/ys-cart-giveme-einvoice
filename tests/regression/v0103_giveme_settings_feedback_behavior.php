@@ -39,7 +39,7 @@ if ( '--notices' === ( $argv[1] ?? '' ) ) {
 	function is_admin(): bool { return true; }
 	function current_user_can( string $cap ): bool { return $GLOBALS['giveme_can']; }
 	function get_option( string $key, mixed $default = false ): mixed {
-		return [ 'ys_ec_giveme_enabled' => '1', 'ys_ec_giveme_settings' => [ 'password' => base64_encode( str_repeat( 'x', 40 ) ) ] ][ $key ] ?? $default;
+		return [ 'ys_provider_ys_giveme_enabled' => '1', 'ys_ec_giveme_settings' => [ 'password' => base64_encode( str_repeat( 'x', 40 ) ) ] ][ $key ] ?? $default;
 	}
 	function sanitize_key( $value ): string { return (string) preg_replace( '/[^a-z0-9_\-]/', '', strtolower( (string) $value ) ); }
 	function wp_unslash( $value ) { return $value; }

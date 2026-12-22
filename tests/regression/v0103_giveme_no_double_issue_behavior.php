@@ -112,7 +112,6 @@ namespace {
 	function delete_transient( string $key ): bool { return true; }
 	function get_option( string $key, mixed $default = false ): mixed {
 		return match ( $key ) {
-			'ys_ec_giveme_enabled'  => '1',
 			'ys_ec_giveme_settings' => [ 'uncode' => '12345678', 'idno' => 'demo', 'password' => 'demo-pass', 'default_tax_type' => '0' ],
 			default                 => $default,
 		};

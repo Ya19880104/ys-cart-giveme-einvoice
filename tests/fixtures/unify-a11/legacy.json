@@ -67,47 +67,13 @@
           "enable_donate": "0",
           "debug_log": "1"
         },
-        "ys_ec_giveme_enabled": "1"
+        "ys_provider_ys_giveme_enabled": "1"
       },
       "provider": true,
       "get": {},
       "status": 200,
       "sha256": "803507813eddd32bb6de3e1e1cf813455cd75320316ace735e5557ef5cb8f934",
       "html_bytes": 9723,
-      "crlf": 0
-    },
-    {
-      "id": "fallback-empty",
-      "options": {},
-      "provider": false,
-      "get": {},
-      "status": 200,
-      "sha256": "45985ad36aa1329cc3d13a0ef423575b4e9fe3953ffa104a4d2694b98fdbe8c3",
-      "html_bytes": 4902,
-      "crlf": 0
-    },
-    {
-      "id": "fallback-configured",
-      "options": {
-        "ys_ec_giveme_settings": {
-          "uncode": "A11 <shop> & \"tax\"",
-          "idno": "A11 <img src=x onerror=1>",
-          "password": "QTExIHN5bnRoZXRpYyBlbmNyeXB0ZWQgcGF5bG9hZCBieXRlcyBvbmx5",
-          "default_tax_type": "1",
-          "oversea_tax_type": "2",
-          "enable_member_carrier": "1",
-          "enable_mobile_carrier": "0",
-          "enable_cdc_carrier": "1",
-          "enable_donate": "0",
-          "debug_log": "1"
-        },
-        "ys_ec_giveme_enabled": "1"
-      },
-      "provider": false,
-      "get": {},
-      "status": 200,
-      "sha256": "9ed17a6bd6a1bc5e2bfeec5509d5c532e0c83c9724a76e30e767d8579a391e6f",
-      "html_bytes": 5025,
       "crlf": 0
     },
     {
@@ -125,7 +91,7 @@
           "enable_donate": "0",
           "debug_log": "1"
         },
-        "ys_ec_giveme_enabled": "0"
+        "ys_provider_ys_giveme_enabled": "0"
       },
       "provider": true,
       "get": {},
@@ -149,7 +115,7 @@
           "enable_donate": "0",
           "debug_log": "1"
         },
-        "ys_ec_giveme_enabled": "1"
+        "ys_provider_ys_giveme_enabled": "1"
       },
       "provider": true,
       "get": {},
@@ -175,7 +141,7 @@
           "enable_donate": "0",
           "debug_log": "1"
         },
-        "ys_ec_giveme_enabled": "1"
+        "ys_provider_ys_giveme_enabled": "1"
       },
       "provider": true,
       "get": {},
@@ -199,7 +165,7 @@
           "enable_donate": "0",
           "debug_log": "1"
         },
-        "ys_ec_giveme_enabled": "1"
+        "ys_provider_ys_giveme_enabled": "1"
       },
       "provider": true,
       "get": {
@@ -226,7 +192,7 @@
           "enable_donate": "0",
           "debug_log": "1"
         },
-        "ys_ec_giveme_enabled": "1"
+        "ys_provider_ys_giveme_enabled": "1"
       },
       "provider": true,
       "get": {},
@@ -250,7 +216,7 @@
           "enable_donate": "0",
           "debug_log": "1"
         },
-        "ys_ec_giveme_enabled": "1"
+        "ys_provider_ys_giveme_enabled": "1"
       },
       "provider": true,
       "get": {},
@@ -274,7 +240,7 @@
           "enable_donate": "0",
           "debug_log": "1"
         },
-        "ys_ec_giveme_enabled": "1"
+        "ys_provider_ys_giveme_enabled": "1"
       },
       "provider": true,
       "get": {},
@@ -298,7 +264,7 @@
           "enable_donate": "0",
           "debug_log": "1"
         },
-        "ys_ec_giveme_enabled": "1"
+        "ys_provider_ys_giveme_enabled": "1"
       },
       "provider": true,
       "get": {},

@@ -9,6 +9,7 @@ namespace YangSheep\GivemeEInvoice;
 
 defined( 'ABSPATH' ) || exit;
 
+use YangSheep\Ecommerce\Core\Provider\YSProviderLifecycleState;
 use YangSheep\GivemeEInvoice\Admin\YSGivemeAdmin;
 use YangSheep\GivemeEInvoice\Providers\YSGivemeInvoiceProvider;
 
@@ -74,7 +75,7 @@ final class YSGivemePlugin {
 			return;
 		}
 
-		if ( ! $this->is_invoice_enabled() ) {
+		if ( ! self::is_enabled() ) {
 			return;
 		}
 
@@ -97,7 +98,7 @@ final class YSGivemePlugin {
 			return;
 		}
 
-		if ( ! class_exists( YSGivemeInvoiceProvider::class ) || '1' !== (string) get_option( YSGivemeInvoiceProvider::OPTION_ENABLED, '0' ) ) {
+		if ( ! class_exists( YSGivemeInvoiceProvider::class ) || ! self::is_enabled() ) {
 			return;
 		}
 
@@ -115,16 +116,9 @@ final class YSGivemePlugin {
 		);
 	}
 
-	private function is_invoice_enabled(): bool {
-		if ( class_exists( '\YangSheep\Ecommerce\Core\Provider\YSProviderLifecycleState' ) ) {
-			return \YangSheep\Ecommerce\Core\Provider\YSProviderLifecycleState::is_method_enabled(
-				'invoice',
-				YSGivemeInvoiceProvider::ID,
-				self::manifest()
-			);
-		}
-
-		return '1' === (string) get_option( YSGivemeInvoiceProvider::OPTION_ENABLED, '0' );
+	/** Giveme 有沒有啟用。只看 YS CART 的供應商設定，和電子發票供應商頁顯示的相同；設定頁的開關也存在那裡。 */
+	public static function is_enabled(): bool {
+		return YSProviderLifecycleState::is_provider_enabled( 'ys_giveme', self::manifest() );
 	}
 
 	public function get_version(): string {

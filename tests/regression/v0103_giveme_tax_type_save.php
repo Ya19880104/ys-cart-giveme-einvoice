@@ -10,10 +10,15 @@ namespace YangSheep\Ecommerce\Invoice {
 	interface YSInvoiceProviderInterface {}
 }
 
+namespace YangSheep\Ecommerce\Core\Provider {
+	final class YSProviderLifecycleState { public static function set_provider_enabled( string $id, bool $enabled, ?array $manifest = null ): bool { return true; } }
+}
+
 namespace {
 	define( 'ABSPATH', __DIR__ . '/' );
 	define( 'YS_GIVEME_EINVOICE_DIR', dirname( __DIR__, 2 ) . '/' );
 	define( 'YS_GIVEME_EINVOICE_VERSION', 'test' );
+	define( 'YS_GIVEME_EINVOICE_BASENAME', 'ys-cart-giveme-einvoice/ys-cart-giveme-einvoice.php' );
 
 	final class GivemeRedirect extends RuntimeException {}
 

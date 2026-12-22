@@ -20,6 +20,7 @@ namespace {
 	define( 'YS_ECOMMERCE_VERSION', '3.0.5.1' );
 	define( 'YS_GIVEME_EINVOICE_DIR', dirname( __DIR__, 2 ) . '/' );
 	define( 'YS_GIVEME_EINVOICE_VERSION', 'test' );
+	define( 'YS_GIVEME_EINVOICE_BASENAME', 'ys-cart-giveme-einvoice/ys-cart-giveme-einvoice.php' );
 
 	$core = $argv[1] ?? '';
 	if ( '' === $core || ! is_file( $core . '/src/Invoice/YSInvoiceManager.php' ) || ! function_exists( 'mb_strlen' ) ) {
@@ -122,6 +123,10 @@ namespace YangSheep\Ecommerce\Models {
 		public static function create( array $data ): int { self::$row = $data; return 1; }
 		public static function update( int $id, array $data ): bool { self::$row = array_merge( self::$row, $data ); return true; }
 	}
+}
+
+namespace YangSheep\Ecommerce\Core\Provider {
+	final class YSProviderLifecycleState { public static function set_provider_enabled( string $id, bool $enabled, ?array $manifest = null ): bool { return true; } }
 }
 
 namespace YangSheep\Ecommerce\Admin {

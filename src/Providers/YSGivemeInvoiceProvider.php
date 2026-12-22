@@ -15,14 +15,13 @@ use YangSheep\Ecommerce\Utils\YSCrypto;
 use YangSheep\GivemeEInvoice\Api\YSGivemeApiClient;
 use YangSheep\GivemeEInvoice\Api\YSGivemeApiResponse;
 use YangSheep\GivemeEInvoice\Support\YSGivemeErrorCodes;
+use YangSheep\GivemeEInvoice\YSGivemePlugin;
 
 class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 
 	public const ID = 'giveme';
 
 	public const OPTION_SETTINGS = 'ys_ec_giveme_settings';
-
-	public const OPTION_ENABLED = 'ys_ec_giveme_enabled';
 
 	private const UNCLEAR_RESULT = '沒有收到 Giveme 的明確回覆，這張發票可能已經開立。請先到 Giveme 後台查：已經開立，回訂單頁按「已在發票平台手動開立」；沒有開立，再按一次開立。';
 
@@ -45,7 +44,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	}
 
 	public function is_enabled(): bool {
-		if ( '1' !== (string) get_option( self::OPTION_ENABLED, '0' ) ) {
+		if ( ! YSGivemePlugin::is_enabled() ) {
 			return false;
 		}
 

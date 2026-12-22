@@ -179,15 +179,14 @@ namespace {
 			$check( str_contains( $html, $failure_message ) && ! str_contains( $html, $success_message )
 				&& [ 'ys-cart-giveme-einvoice' ] === $GLOBALS['giveme_notice_domains'], $label . ': translated failure replaces success' );
 			$check( $central && str_contains( $html, 'ysca-notice--danger' ), $label . ': core notice partial renders the error' );
-			$check( '0' === $GLOBALS['giveme_options'][ Settings::OPTION_ENABLED ], $label . ': leaves old enable mirror' );
 			if ( 'conflict' === $fault ) {
 				$check( $cas_attempts === CoreSettings::$conflicts, 'core uses up its CAS attempts before returning false' );
 			}
 		} else {
 			$check( [ 'page' => Settings::MENU_SLUG, 'ys_ec_giveme_saved' => '1' ] === $_GET, $label . ': success redirect stays compatible' );
 			$check( str_contains( $html, $success_message ) && ! str_contains( $html, $failure_message ), $label . ': renders original success message' );
-			$check( '1' === $GLOBALS['giveme_options'][ Settings::OPTION_ENABLED ], $label . ': writes the enable mirror' );
 		}
+		$check( '0' === $GLOBALS['giveme_options'][ Settings::OPTION_ENABLED ], $label . ': leaves the old wp_options copy alone' );
 		$check( 'example-shop' === $GLOBALS['giveme_options'][ Settings::OPTION_SETTINGS ]['uncode'], $label . ': preserves independent settings write' );
 	}
 
@@ -217,7 +216,8 @@ namespace {
 		}
 		$failed_write = $bool_api && '' !== $fault;
 		$check( ( $failed_write ? [ 'page' => Settings::MENU_SLUG, 'ys_ec_giveme_save_failed' => '1' ] : [ 'page' => 'ys-ec-invoice-providers', 'ys_ec_giveme_disabled' => '1' ] ) === $_GET, $label . ': redirects to a page that still exists' );
-		$check( ( $failed_write ? '1' : '0' ) === $GLOBALS['giveme_options'][ Settings::OPTION_ENABLED ], $label . ': enable mirror matches the core state' );
+		$check( ( $failed_write ? '1' : '0' ) === CoreSettings::$settings['ys_provider_ys_giveme_enabled'], $label . ': the core state is the only switch' );
+		$check( '1' === $GLOBALS['giveme_options'][ Settings::OPTION_ENABLED ], $label . ': leaves the old wp_options copy alone' );
 		$check( 'example-shop' === $GLOBALS['giveme_options'][ Settings::OPTION_SETTINGS ]['uncode'], $label . ': settings are still saved' );
 	}
 
