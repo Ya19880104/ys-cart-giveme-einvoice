@@ -18,7 +18,8 @@ This addon registers the `giveme` invoice provider through the YS CART provider 
 1. Download the release zip.
 2. Install it in WordPress through **Plugins > Add New > Upload Plugin**.
 3. Activate **YS CART Giveme E-Invoice**.
-4. Open **YS CART > Electronic Invoice > Giveme** and enter the Giveme credentials.
+4. Ask Giveme to add the IP address of your web host to its allowlist. Until then, Giveme refuses every request.（請 Giveme 把網站主機的 IP 加入白名單，加入以前 Giveme 不會接受開立。）
+5. Open **YS CART > Electronic Invoice > Giveme** and enter the Giveme credentials.
 
 ## 使用前請先看
 
@@ -27,6 +28,7 @@ This addon registers the `giveme` invoice provider through the YS CART provider 
 - **一張發票只能有一種課稅別。** 同一張訂單有兩種以上課稅別時不會送出，發票紀錄會寫原因和處理方法。折扣沒有分攤到各商品的舊訂單，或總額帶小數的訂單，可能看不出商品的課稅別不同，這時整張照「預設課稅別」開立。
 - **零稅率發票沒有送出通關方式註記。** 開立前請先向 Giveme 確認要不要另外補登。
 - **海外訂單也照「預設課稅別」開立。** 目前 YS CART 沒有提供收件國家，「海外訂單課稅別」還用不到。
+- **Giveme 沒有接受開立時，發票紀錄會用中文寫原因和下一步。** 主機 IP 不在白名單、帳號密碼或簽章不正確時不會自動再送，改好後請回訂單頁按一次開立。其他原因每小時自動重試，次數照 YS CART 的發票設定（預設最多 3 次）。
 
 ## 課稅別照哪裡
 

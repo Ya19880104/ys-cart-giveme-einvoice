@@ -52,11 +52,15 @@ final class YSGivemeApiResponse {
 		return true === $value || 1 === $value || '1' === (string) $value || 'true' === strtolower( (string) $value );
 	}
 
+	/** Giveme 有明確說成功或失敗。沒有說的，Giveme 可能已經處理了。 */
+	public function has_result(): bool {
+		return array_key_exists( 'success', $this->raw )
+			&& ! in_array( $this->status(), [ self::STATUS_PARSE_ERROR, self::STATUS_NETWORK_ERROR ], true );
+	}
+
 	/** 看得出這次開立的結果：明確說失敗，或成功而且有發票號碼。看不出來的，發票可能已經開立。 */
 	public function is_conclusive(): bool {
-		return array_key_exists( 'success', $this->raw )
-			&& ! in_array( $this->status(), [ self::STATUS_PARSE_ERROR, self::STATUS_NETWORK_ERROR ], true )
-			&& ( ! $this->success() || '' !== $this->invoice_number() );
+		return $this->has_result() && ( ! $this->success() || '' !== $this->invoice_number() );
 	}
 
 	public function status(): string {
@@ -71,7 +75,7 @@ final class YSGivemeApiResponse {
 			}
 		}
 
-		return $this->success() ? '' : 'Giveme API request failed.';
+		return '';
 	}
 
 	public function invoice_number(): string {

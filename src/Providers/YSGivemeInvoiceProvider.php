@@ -12,6 +12,7 @@ defined( 'ABSPATH' ) || exit;
 use YangSheep\Ecommerce\Invoice\YSInvoiceProviderInterface;
 use YangSheep\Ecommerce\Models\YSInvoice;
 use YangSheep\Ecommerce\Utils\YSCrypto;
+use YangSheep\Ecommerce\Utils\YSLogger;
 use YangSheep\GivemeEInvoice\Api\YSGivemeApiClient;
 use YangSheep\GivemeEInvoice\Api\YSGivemeApiResponse;
 use YangSheep\GivemeEInvoice\Support\YSGivemeErrorCodes;
@@ -24,6 +25,12 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	public const OPTION_SETTINGS = 'ys_ec_giveme_settings';
 
 	private const UNCLEAR_RESULT = '沒有收到 Giveme 的明確回覆，這張發票可能已經開立。請先到 Giveme 後台查：已經開立，回訂單頁按「已在發票平台手動開立」；沒有開立，再按一次開立。';
+
+	private const UNCLEAR_VOID = '沒有收到 Giveme 的明確回覆，這張發票可能已經作廢。請先到 Giveme 後台查，還沒作廢再按一次作廢。';
+
+	private const UNCLEAR_QUERY = '沒有收到 Giveme 的明確回覆，請稍後再查一次。';
+
+	private const NO_INVOICE_NUMBER = '這張發票沒有發票號碼，沒有送給 Giveme。請到 Giveme 後台查這張訂單的發票。';
 
 	private const TAX_TYPE_TAXABLE = '0';
 	private const TAX_TYPE_ZERO    = '1';
@@ -76,7 +83,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'type'        => 'text',
 				'required'    => true,
 				'placeholder' => '請輸入 Giveme 統一編號',
-				'description' => '由 Giveme 電子發票後台提供。',
+				'description' => '由 Giveme 電子發票後台提供。使用前要請 Giveme 把網站主機的 IP 加入白名單。',
 				'default'     => '',
 			],
 			[
@@ -193,7 +200,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'invoice_number' => '',
 				'random_code'    => '',
 				'raw'            => [],
-				'error'          => 'Giveme uncode, idno, or password is not configured.',
+				'error'          => YSGivemeErrorCodes::not_configured( '開立' ),
 			];
 		}
 
@@ -211,12 +218,13 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 		try {
 			$payload = $this->build_issue_payload( $invoice_data, $tax_types[0] );
 		} catch ( \Throwable $e ) {
+			YSLogger::error( 'giveme-api', '[issue] payload build failed', [ 'order_id' => $invoice_data['order_id'] ?? 0, 'error' => $e->getMessage() ] );
 			return [
 				'success'        => false,
 				'invoice_number' => '',
 				'random_code'    => '',
 				'raw'            => [],
-				'error'          => 'Giveme payload build failed: ' . $e->getMessage(),
+				'error'          => '這張訂單的發票資料有問題，沒有送給 Giveme。請檢查訂單的金額和發票資料，再回到這張訂單按一次開立。',
 			];
 		}
 
@@ -246,13 +254,26 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	}
 
 	/**
-	 * YS CART 每小時會重試失敗的發票。只留 Giveme 明確說失敗的給它重試；其他的把重試次數記滿，由店家處理。
+	 * YS CART 每小時會重試失敗的發票。結果不明的、設定要先改好的，把這張訂單每一筆的重試次數記滿，由店家處理；
+	 * 其他 Giveme 明確說失敗的，照 YS CART 設定的次數重試。
 	 */
 	public static function stop_auto_retry( $order_id, $invoice_id, $invoice ): void {
 		$invoice = (array) $invoice;
 		// raw_response 是空字串的，是 YS CART 還沒呼叫本外掛就停下的，照舊重試。
 		$raw = (string) ( $invoice['raw_response'] ?? '' );
-		if ( self::ID === ( $invoice['provider'] ?? '' ) && '' !== $raw && ! YSGivemeApiResponse::from_json( $raw )->is_conclusive() ) {
+		if ( self::ID !== ( $invoice['provider'] ?? '' ) || '' === $raw ) {
+			return;
+		}
+
+		$response = YSGivemeApiResponse::from_json( $raw );
+		if ( ! $response->is_conclusive() || YSGivemeErrorCodes::is_setup_problem( $response->message() ) ) {
+			foreach ( YSInvoice::find_by_order( (int) $order_id ) as $row ) {
+				if ( self::ID === $row->provider && 'failed' === $row->status ) {
+					YSInvoice::update( (int) $row->id, [ 'retry_count' => 99 ] );
+				}
+			}
+		} elseif ( wp_doing_cron() ) {
+			// 重試又失敗時，YS CART 會另開一筆、次數從 0 算起。新的這筆記滿，只由原本那一筆算次數，才不會越送越多。
 			YSInvoice::update( (int) $invoice_id, [ 'retry_count' => 99 ] );
 		}
 	}
@@ -266,7 +287,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			return [
 				'success' => false,
 				'raw'     => [],
-				'error'   => 'Giveme uncode, idno, or password is not configured.',
+				'error'   => YSGivemeErrorCodes::not_configured( '作廢' ),
 			];
 		}
 
@@ -275,7 +296,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			return [
 				'success' => false,
 				'raw'     => [],
-				'error'   => 'Invoice number is required.',
+				'error'   => self::NO_INVOICE_NUMBER,
 			];
 		}
 
@@ -291,7 +312,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 		return [
 			'success' => false,
 			'raw'     => $response->to_array(),
-			'error'   => YSGivemeErrorCodes::translate( $response->status(), $response->message() ),
+			'error'   => $response->has_result() ? YSGivemeErrorCodes::rejected( $response->message(), '作廢' ) : self::UNCLEAR_VOID,
 		];
 	}
 
@@ -305,7 +326,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'success' => false,
 				'status'  => 'unknown',
 				'raw'     => [],
-				'error'   => 'Giveme uncode, idno, or password is not configured.',
+				'error'   => YSGivemeErrorCodes::not_configured( '查詢' ),
 			];
 		}
 
@@ -315,7 +336,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'success' => false,
 				'status'  => 'unknown',
 				'raw'     => [],
-				'error'   => 'Invoice number is required.',
+				'error'   => self::NO_INVOICE_NUMBER,
 			];
 		}
 
@@ -325,7 +346,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'success' => false,
 				'status'  => 'unknown',
 				'raw'     => $response->to_array(),
-				'error'   => YSGivemeErrorCodes::translate( $response->status(), $response->message() ),
+				'error'   => $response->has_result() ? YSGivemeErrorCodes::rejected( $response->message(), '查詢' ) : self::UNCLEAR_QUERY,
 			];
 		}
 
@@ -692,7 +713,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			'invoice_number' => '',
 			'random_code'    => '',
 			'raw'            => $response->to_array(),
-			'error'          => $response->is_conclusive() ? YSGivemeErrorCodes::translate( $response->status(), $response->message() ) : self::UNCLEAR_RESULT,
+			'error'          => $response->is_conclusive() ? YSGivemeErrorCodes::rejected( $response->message(), '開立' ) : self::UNCLEAR_RESULT,
 		];
 	}
 

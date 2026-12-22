@@ -9,6 +9,8 @@
  *   B  送出途中中斷、留在開立中的，被每日清理改成失敗後，排程也不再送；舊版留下的失敗紀錄同理。
  *   C  Giveme 明確說失敗的、還沒送出就因為資料庫出錯停下的，排程照舊重試。
  *   D  課稅別不只一種、沒有送出的：排程不重試，發票紀錄不會越積越多。
+ *   E  Giveme 說失敗的，用中文寫原因和下一步，對不上的照 Giveme 的原文；IP 不在白名單、帳號密碼、簽章這三種
+ *      是設定問題，排程不再送，店家改好後自己按才送。
  *
  * 不連資料庫、不上網：資料表、訂單、HTTP 是替身；發票管理器、發票列、排程、外掛的啟動檔和供應商都是真的。
  *
@@ -112,7 +114,7 @@ namespace {
 	function delete_transient( string $key ): bool { return true; }
 	function get_option( string $key, mixed $default = false ): mixed {
 		return match ( $key ) {
-			'ys_ec_giveme_settings' => [ 'uncode' => '12345678', 'idno' => 'demo', 'password' => 'demo-pass', 'default_tax_type' => '0' ],
+			'ys_ec_giveme_settings' => $GLOBALS['giveme_settings'] ?? [ 'uncode' => '12345678', 'idno' => 'demo', 'password' => 'demo-pass', 'default_tax_type' => '0' ],
 			default                 => $default,
 		};
 	}
@@ -281,6 +283,67 @@ namespace {
 	$check( 'D1 應稅加免稅：不送出', [ 0, true ], [ $GLOBALS['giveme_requests'], str_contains( $result['error'], '一張發票只能有一種課稅別' ) ] );
 	$cron( 6 );
 	$check( 'D2 排程跑 6 次，發票紀錄維持 1 列', [ 0, 1, 0 ], $state( $db ) );
+
+	// ── E：Giveme 說失敗時的說明，以及設定問題不再送 ──
+	$setup = [
+		'IP不在白名單!IP:203.0.113.10' => '網站主機的 IP 還沒有加入 Giveme 的白名單。請聯絡 Giveme 把主機 IP 加進去',
+		'IP not in whitelist'          => '網站主機的 IP 還沒有加入 Giveme 的白名單。請聯絡 Giveme 把主機 IP 加進去',
+		'簽章錯誤'                     => '簽章不正確，通常是帳號或密碼填錯。請到 Giveme 設定頁重新填寫並儲存',
+		'签名错误'                     => '簽章不正確，通常是帳號或密碼填錯。請到 Giveme 設定頁重新填寫並儲存',
+		'sign error'                   => '簽章不正確，通常是帳號或密碼填錯。請到 Giveme 設定頁重新填寫並儲存',
+		'帳號或密碼錯誤'               => '統一編號、帳號或密碼不正確。請到 Giveme 設定頁改好並儲存',
+		'idno not found'               => '統一編號、帳號或密碼不正確。請到 Giveme 設定頁改好並儲存',
+	];
+	$refuse = static fn ( string $message ): array => $reply( (string) json_encode( [ 'msg' => $message, 'success' => 'false' ] ) );
+	foreach ( $setup as $message => $explained ) {
+		$db                        = $start();
+		$GLOBALS['giveme_replies'] = [ $refuse( $message ) ];
+		$result                    = $press();
+		$expected                  = "Giveme 沒有接受這次開立：{$explained}，再回到這張訂單按一次開立。";
+		$check( "E1 「{$message}」：寫原因和下一步", [ false, $expected, $expected ], [ $result['success'], $result['error'], $db->invoices[1]['error_message'] ] );
+		$cron( 6 );
+		$check( "E2 「{$message}」：排程跑 6 次都不再送", [ 1, 1, 0 ], $state( $db ) );
+		$press();
+		$check( "E3 「{$message}」：店家改好再按，開立一張", [ 2, 2, 1 ], $state( $db ) );
+	}
+	$db = $start();
+	$db->insert( '', [ 'raw_response' => '{"msg":"IP不在白名單!IP:203.0.113.10","success":"false"}' ] + $left( 'failed', 'Giveme API failed: IP不在白名單!IP:203.0.113.10' ) );
+	$GLOBALS['giveme_replies'] = array_fill( 0, 9, $refuse( 'IP不在白名單!IP:203.0.113.10' ) );
+	$cron( 6 );
+	$check( 'E4 升級前留下的 IP 失敗紀錄：排程最多再送一次就停', [ 1, 0 ], [ $state( $db )[0], $state( $db )[2] ] );
+	foreach ( [ '字軌已用完', '會員載具帳號不存在', '手機條碼密碼錯誤', 'VIP 等級不符' ] as $message ) {
+		$db                        = $start();
+		$GLOBALS['giveme_replies'] = array_fill( 0, 9, $refuse( $message ) );
+		$check( "E5 「{$message}」對不上：照 Giveme 的原文", "Giveme 沒有接受這次開立：{$message}", $press()['error'] );
+		$cron( 6 );
+		$check( "E6 「{$message}」：排程照舊重試 3 次後停", 4, $GLOBALS['giveme_requests'] );
+	}
+	$db                        = $start();
+	$GLOBALS['giveme_replies'] = [ $reply( '{"success":"false"}' ) ];
+	$check( 'E7 沒有回原因：請店家到 Giveme 後台查', 'Giveme 沒有接受這次開立，也沒有回覆原因。請到 Giveme 後台查看，或聯絡 Giveme。', $press()['error'] );
+
+	$giveme = new \YangSheep\GivemeEInvoice\Providers\YSGivemeInvoiceProvider();
+	$answer = static function ( string $action, mixed $answer ) use ( $giveme, $start ): ?string {
+		$start();
+		$GLOBALS['giveme_replies'] = [ $answer ];
+		return $giveme->{$action}( 'AB12345678' )['error'];
+	};
+	$ip = '：網站主機的 IP 還沒有加入 Giveme 的白名單。請聯絡 Giveme 把主機 IP 加進去，再回到這張訂單按一次';
+	$check( 'E8 作廢和查詢被拒絕：寫原因和下一步', [ "Giveme 沒有接受這次作廢{$ip}作廢。", "Giveme 沒有接受這次查詢{$ip}查詢。" ],
+		[ $answer( 'void_invoice', $refuse( 'IP不在白名單!IP:203.0.113.10' ) ), $answer( 'query_invoice', $refuse( 'IP不在白名單!IP:203.0.113.10' ) ) ] );
+	$void_unclear = '沒有收到 Giveme 的明確回覆，這張發票可能已經作廢。請先到 Giveme 後台查，還沒作廢再按一次作廢。';
+	$check( 'E9 作廢沒有明確回覆：請店家先到 Giveme 後台查', array_fill( 0, 4, $void_unclear ),
+		[ $answer( 'void_invoice', new WP_Error( 'timed out' ) ), $answer( 'void_invoice', $reply( 'Bad Gateway', 502 ) ), $answer( 'void_invoice', $reply( '<html>' ) ), $answer( 'void_invoice', $reply( '{"msg":"processing"}' ) ) ] );
+	$check( 'E10 查詢沒有明確回覆：請店家稍後再查', array_fill( 0, 2, '沒有收到 Giveme 的明確回覆，請稍後再查一次。' ),
+		[ $answer( 'query_invoice', new WP_Error( 'timed out' ) ), $answer( 'query_invoice', $reply( '<html>' ) ) ] );
+	$check( 'E11 作廢成功、查詢成功：沒有錯誤說明', [ null, null ], [ $answer( 'void_invoice', $reply( '{"success":"true"}' ) ), $answer( 'query_invoice', $reply( '{"success":"true"}' ) ) ] );
+	$db                         = $start();
+	$GLOBALS['giveme_settings'] = [ 'uncode' => '12345678' ];
+	$unset                      = '還沒有填好 Giveme 的統一編號、帳號和密碼。請到 Giveme 設定頁填好並儲存，再回到這張訂單按一次';
+	$check( 'E12 帳號密碼沒填：請店家到設定頁填', [ "{$unset}開立。", "{$unset}作廢。", "{$unset}查詢。" ], [ $press()['error'], $giveme->void_invoice( 'AB12345678' )['error'], $giveme->query_invoice( 'AB12345678' )['error'] ] );
+	$cron( 6 );
+	$GLOBALS['giveme_settings'] = null;
+	$check( 'E13 帳號密碼沒填：沒有送出，排程不重試', [ 0, 1, 0 ], $state( $db ) );
 
 	echo "RESULT {$pass} passed, {$fail} failed\n";
 	exit( $fail > 0 ? 1 : 0 );

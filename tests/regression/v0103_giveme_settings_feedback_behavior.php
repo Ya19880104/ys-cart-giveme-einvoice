@@ -153,6 +153,9 @@ foreach ( [ '新核心' => $core, '舊核心' => $fallback ] as $name => $dir ) 
 	$row = $render( $dir, 'provider-configured', [] )->query( '//form//button[@type="submit" and contains(.,"儲存設定")]/parent::div[' . $has( 'd-flex' ) . ' and not(' . $has( 'flex-column' ) . ') and not(' . $has( 'vstack' ) . ')]' );
 	$check( "{$name}：儲存鈕放在水平列裡，不會被拉成整列寬", 1, $row->length );
 }
+foreach ( [ '新核心' => $core, '舊核心' => $fallback ] as $name => $dir ) {
+	$check( "{$name}：帳號那一區直接看得到灰字，寫明要先請 Giveme 把主機 IP 加入白名單", 1, $render( $dir, 'provider-configured', [] )->query( '//*[' . $has( 'form-text' ) . ' or ' . $has( 'ysca-field__hint' ) . '][contains(.,"使用前要請 Giveme 把網站主機的 IP 加入白名單。")]' )->length );
+}
 $hint_near_switch = static fn ( string $core, array $invoice ): string => trim( (string) $render( $core, 'provider-configured', [], [ 'ys_ec_invoice_settings' => $invoice ] )->evaluate( 'string(//*[@id="ys-ec-giveme-enabled-hint"])' ) );
 $hint_expected    = [ '目前請在訂單頁手動開立；發票設定的「自動開立」與「取消訂單自動作廢」請先關閉。', '目前請在訂單頁手動開立。' ];
 foreach ( [ '新核心' => $core, '舊核心' => $fallback ] as $name => $dir ) {
