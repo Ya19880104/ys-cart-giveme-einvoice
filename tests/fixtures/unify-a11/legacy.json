@@ -1,0 +1,326 @@
+{
+  "slug": "giveme",
+  "base": "695cdd759e84dc4adfb24867e3dbf2af9807dc80",
+  "source": "src/Admin/YSGivemeAdmin.php",
+  "plugin_source": "src/YSGivemePlugin.php",
+  "provider_source": "src/Providers/YSGivemeInvoiceProvider.php",
+  "class": "YangSheep\\GivemeEInvoice\\Admin\\YSGivemeAdmin",
+  "page": "ys-provider-giveme",
+  "constant": "YS_GIVEME_EINVOICE_DIR",
+  "plugin_class": "YangSheep\\GivemeEInvoice\\YSGivemePlugin",
+  "kh_template": "templates/admin/settings-kh.php",
+  "legacy_template": "templates/admin/settings.php",
+  "ciphertext": "QTExIHN5bnRoZXRpYyBlbmNyeXB0ZWQgcGF5bG9hZCBieXRlcyBvbmx5",
+  "form_count": 1,
+  "handler_hooks": [
+    "admin_post_ys_ec_save_giveme_settings"
+  ],
+  "text_changes": [
+    [
+      "開立發票時使用的課稅別。",
+      "當 YS CART 發票資料未提供明確稅別時使用。"
+    ],
+    [
+      "整張發票都用這個課稅別。",
+      "YS CART 未提供商品稅別時使用。"
+    ],
+    [
+      "目前 YS CART 沒有提供收件國家，海外訂單也照預設課稅別開立。",
+      "當 invoice_data 提供非 TW/ROC 國別時使用。"
+    ],
+    [
+      "開啟時記錄每次送出和回應，關閉時只記錄錯誤。",
+      "僅紀錄已遮蔽 sign/password 的 request 與 response 摘要。"
+    ],
+    [
+      "日誌會遮住密碼、簽章、姓名、電話、地址、Email 和載具。",
+      "紀錄 API 摘要時會遮蔽 sign 與 password。"
+    ],
+    [
+      "\t\t\t\t<p class=\"description\">目前請在訂單頁手動開立；發票設定的「自動開立」與「取消訂單自動作廢」請先關閉。</p>\n",
+      ""
+    ]
+  ],
+  "cases": [
+    {
+      "id": "provider-empty",
+      "options": {},
+      "provider": true,
+      "get": {},
+      "status": 200,
+      "sha256": "204366901ee0369b4aacee6d6b1d8cccadc7b1770de1bd07efca6b5304a456ac",
+      "html_bytes": 9647,
+      "crlf": 0
+    },
+    {
+      "id": "provider-configured",
+      "options": {
+        "ys_ec_giveme_settings": {
+          "uncode": "A11 <shop> & \"tax\"",
+          "idno": "A11 <img src=x onerror=1>",
+          "password": "QTExIHN5bnRoZXRpYyBlbmNyeXB0ZWQgcGF5bG9hZCBieXRlcyBvbmx5",
+          "default_tax_type": "1",
+          "oversea_tax_type": "2",
+          "enable_member_carrier": "1",
+          "enable_mobile_carrier": "0",
+          "enable_cdc_carrier": "1",
+          "enable_donate": "0",
+          "debug_log": "1"
+        },
+        "ys_ec_giveme_enabled": "1"
+      },
+      "provider": true,
+      "get": {},
+      "status": 200,
+      "sha256": "803507813eddd32bb6de3e1e1cf813455cd75320316ace735e5557ef5cb8f934",
+      "html_bytes": 9723,
+      "crlf": 0
+    },
+    {
+      "id": "fallback-empty",
+      "options": {},
+      "provider": false,
+      "get": {},
+      "status": 200,
+      "sha256": "45985ad36aa1329cc3d13a0ef423575b4e9fe3953ffa104a4d2694b98fdbe8c3",
+      "html_bytes": 4902,
+      "crlf": 0
+    },
+    {
+      "id": "fallback-configured",
+      "options": {
+        "ys_ec_giveme_settings": {
+          "uncode": "A11 <shop> & \"tax\"",
+          "idno": "A11 <img src=x onerror=1>",
+          "password": "QTExIHN5bnRoZXRpYyBlbmNyeXB0ZWQgcGF5bG9hZCBieXRlcyBvbmx5",
+          "default_tax_type": "1",
+          "oversea_tax_type": "2",
+          "enable_member_carrier": "1",
+          "enable_mobile_carrier": "0",
+          "enable_cdc_carrier": "1",
+          "enable_donate": "0",
+          "debug_log": "1"
+        },
+        "ys_ec_giveme_enabled": "1"
+      },
+      "provider": false,
+      "get": {},
+      "status": 200,
+      "sha256": "9ed17a6bd6a1bc5e2bfeec5509d5c532e0c83c9724a76e30e767d8579a391e6f",
+      "html_bytes": 5025,
+      "crlf": 0
+    },
+    {
+      "id": "disabled-with-credentials",
+      "options": {
+        "ys_ec_giveme_settings": {
+          "uncode": "A11 <shop> & \"tax\"",
+          "idno": "A11 <img src=x onerror=1>",
+          "password": "QTExIHN5bnRoZXRpYyBlbmNyeXB0ZWQgcGF5bG9hZCBieXRlcyBvbmx5",
+          "default_tax_type": "1",
+          "oversea_tax_type": "2",
+          "enable_member_carrier": "1",
+          "enable_mobile_carrier": "0",
+          "enable_cdc_carrier": "1",
+          "enable_donate": "0",
+          "debug_log": "1"
+        },
+        "ys_ec_giveme_enabled": "0"
+      },
+      "provider": true,
+      "get": {},
+      "status": 200,
+      "sha256": "abe6b8b09176f7ef0b57bf4f9356403126f926d54df88de6807c5ca8b9b3791a",
+      "html_bytes": 9705,
+      "crlf": 0
+    },
+    {
+      "id": "decrypt-failed",
+      "options": {
+        "ys_ec_giveme_settings": {
+          "uncode": "A11 <shop> & \"tax\"",
+          "idno": "A11 <img src=x onerror=1>",
+          "password": "QTExIHN5bnRoZXRpYyBlbmNyeXB0ZWQgcGF5bG9hZCBieXRlcyBvbmx5",
+          "default_tax_type": "1",
+          "oversea_tax_type": "2",
+          "enable_member_carrier": "1",
+          "enable_mobile_carrier": "0",
+          "enable_cdc_carrier": "1",
+          "enable_donate": "0",
+          "debug_log": "1"
+        },
+        "ys_ec_giveme_enabled": "1"
+      },
+      "provider": true,
+      "get": {},
+      "status": 200,
+      "bad_crypto": true,
+      "notice": "已儲存的 API password 無法解密，請重新輸入後儲存。",
+      "sha256": "6224861c14cc2fda157f90ce9e6ed9f51ee125c6114511898c940f444466e893",
+      "html_bytes": 9886,
+      "crlf": 0
+    },
+    {
+      "id": "plaintext-secret",
+      "options": {
+        "ys_ec_giveme_settings": {
+          "uncode": "A11 <shop> & \"tax\"",
+          "idno": "A11 <img src=x onerror=1>",
+          "password": "A11-PLAINTEXT-SECRET",
+          "default_tax_type": "1",
+          "oversea_tax_type": "2",
+          "enable_member_carrier": "1",
+          "enable_mobile_carrier": "0",
+          "enable_cdc_carrier": "1",
+          "enable_donate": "0",
+          "debug_log": "1"
+        },
+        "ys_ec_giveme_enabled": "1"
+      },
+      "provider": true,
+      "get": {},
+      "status": 200,
+      "sha256": "803507813eddd32bb6de3e1e1cf813455cd75320316ace735e5557ef5cb8f934",
+      "html_bytes": 9723,
+      "crlf": 0
+    },
+    {
+      "id": "saved",
+      "options": {
+        "ys_ec_giveme_settings": {
+          "uncode": "A11 <shop> & \"tax\"",
+          "idno": "A11 <img src=x onerror=1>",
+          "password": "QTExIHN5bnRoZXRpYyBlbmNyeXB0ZWQgcGF5bG9hZCBieXRlcyBvbmx5",
+          "default_tax_type": "1",
+          "oversea_tax_type": "2",
+          "enable_member_carrier": "1",
+          "enable_mobile_carrier": "0",
+          "enable_cdc_carrier": "1",
+          "enable_donate": "0",
+          "debug_log": "1"
+        },
+        "ys_ec_giveme_enabled": "1"
+      },
+      "provider": true,
+      "get": {
+        "ys_ec_giveme_saved": "1"
+      },
+      "status": 200,
+      "notice": "設定已儲存。",
+      "sha256": "6086fd4a607382591e8c3eddd3afd9cc94d826e1dfdcfb96cd6824601080ee3c",
+      "html_bytes": 9845,
+      "crlf": 0
+    },
+    {
+      "id": "tax-0",
+      "options": {
+        "ys_ec_giveme_settings": {
+          "uncode": "A11 <shop> & \"tax\"",
+          "idno": "A11 <img src=x onerror=1>",
+          "password": "QTExIHN5bnRoZXRpYyBlbmNyeXB0ZWQgcGF5bG9hZCBieXRlcyBvbmx5",
+          "default_tax_type": "0",
+          "oversea_tax_type": "0",
+          "enable_member_carrier": "1",
+          "enable_mobile_carrier": "0",
+          "enable_cdc_carrier": "1",
+          "enable_donate": "0",
+          "debug_log": "1"
+        },
+        "ys_ec_giveme_enabled": "1"
+      },
+      "provider": true,
+      "get": {},
+      "status": 200,
+      "sha256": "e7edce522b81f8e515342a7464edf67effe866133e5a69891d82255910e37378",
+      "html_bytes": 9723,
+      "crlf": 0
+    },
+    {
+      "id": "tax-1",
+      "options": {
+        "ys_ec_giveme_settings": {
+          "uncode": "A11 <shop> & \"tax\"",
+          "idno": "A11 <img src=x onerror=1>",
+          "password": "QTExIHN5bnRoZXRpYyBlbmNyeXB0ZWQgcGF5bG9hZCBieXRlcyBvbmx5",
+          "default_tax_type": "1",
+          "oversea_tax_type": "1",
+          "enable_member_carrier": "1",
+          "enable_mobile_carrier": "0",
+          "enable_cdc_carrier": "1",
+          "enable_donate": "0",
+          "debug_log": "1"
+        },
+        "ys_ec_giveme_enabled": "1"
+      },
+      "provider": true,
+      "get": {},
+      "status": 200,
+      "sha256": "d180c6d6b24327e78a87e5d4a9e61c5cbb5b2782a99fb764a90d3fffdc51a44f",
+      "html_bytes": 9723,
+      "crlf": 0
+    },
+    {
+      "id": "tax-2",
+      "options": {
+        "ys_ec_giveme_settings": {
+          "uncode": "A11 <shop> & \"tax\"",
+          "idno": "A11 <img src=x onerror=1>",
+          "password": "QTExIHN5bnRoZXRpYyBlbmNyeXB0ZWQgcGF5bG9hZCBieXRlcyBvbmx5",
+          "default_tax_type": "2",
+          "oversea_tax_type": "2",
+          "enable_member_carrier": "1",
+          "enable_mobile_carrier": "0",
+          "enable_cdc_carrier": "1",
+          "enable_donate": "0",
+          "debug_log": "1"
+        },
+        "ys_ec_giveme_enabled": "1"
+      },
+      "provider": true,
+      "get": {},
+      "status": 200,
+      "sha256": "8a88265fd6a70fa2fdb0ef3c0fdab9cc272ad80725f195d88a8ba8da8e3c74ba",
+      "html_bytes": 9723,
+      "crlf": 0
+    },
+    {
+      "id": "no-capability",
+      "options": {
+        "ys_ec_giveme_settings": {
+          "uncode": "A11 <shop> & \"tax\"",
+          "idno": "A11 <img src=x onerror=1>",
+          "password": "QTExIHN5bnRoZXRpYyBlbmNyeXB0ZWQgcGF5bG9hZCBieXRlcyBvbmx5",
+          "default_tax_type": "1",
+          "oversea_tax_type": "2",
+          "enable_member_carrier": "1",
+          "enable_mobile_carrier": "0",
+          "enable_cdc_carrier": "1",
+          "enable_donate": "0",
+          "debug_log": "1"
+        },
+        "ys_ec_giveme_enabled": "1"
+      },
+      "provider": true,
+      "get": {},
+      "status": 403,
+      "can_manage": false,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "html_bytes": 0,
+      "crlf": 0
+    }
+  ],
+  "legacy_source_sha256": "0e8de84b627c3c6a7957ef76621abc6823c3dd1fa8cd576189288b51e21d0c6d",
+  "golden_policy": {
+    "source": "parent Git blob bytes via git cat-file --batch; no checkout input",
+    "line_ending_normalization": false,
+    "parent_tree": "7205105a9673d4212bbd2dfa2af3c9067d3c71eb",
+    "template_bytes": {
+      "sha256": "983574d3679603e43ed7630c057e2870ffbafe1f20b98033721dfb9aa43dc75d",
+      "bytes": 8216,
+      "crlf": 0,
+      "lf": 212
+    },
+    "shell": "Minimal deterministic YSAdminApp fixture; actual core shell/asset E2E is separate",
+    "credentials": "Synthetic only; no handlers or provider HTTP methods executed"
+  }
+}

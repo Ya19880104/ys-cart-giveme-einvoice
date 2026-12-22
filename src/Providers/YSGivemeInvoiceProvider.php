@@ -27,6 +27,12 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	private const TAX_TYPE_ZERO    = '1';
 	private const TAX_TYPE_FREE    = '2';
 
+	private const TAX_TYPE_LABELS = [
+		self::TAX_TYPE_TAXABLE => '應稅',
+		self::TAX_TYPE_ZERO    => '零稅率',
+		self::TAX_TYPE_FREE    => '免稅',
+	];
+
 	public function get_id(): string {
 		return self::ID;
 	}
@@ -48,9 +54,19 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	}
 
 	/**
+	 * 請 YS CART（3.0.4 起）在每一列明細附上商品頁設定的稅別。
+	 */
+	public function accepts_invoice_line_sources(): bool {
+		return true;
+	}
+
+	/**
 	 * @return array<int,array<string,mixed>>
 	 */
 	public function get_settings_fields(): array {
+		// 3.0.4 以前的 YS CART 不提供商品稅別，整張發票只看這裡的設定。
+		$has_product_tax = defined( 'YS_ECOMMERCE_VERSION' ) && version_compare( YS_ECOMMERCE_VERSION, '3.0.4', '>=' );
+
 		return [
 			[
 				'key'         => 'uncode',
@@ -84,12 +100,8 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'label'       => '預設課稅別',
 				'type'        => 'select',
 				'required'    => false,
-				'options'     => [
-					self::TAX_TYPE_TAXABLE => '應稅',
-					self::TAX_TYPE_ZERO    => '零稅率',
-					self::TAX_TYPE_FREE    => '免稅',
-				],
-				'description' => 'YS CART 未提供商品稅別時使用。',
+				'options'     => self::TAX_TYPE_LABELS,
+				'description' => $has_product_tax ? '商品頁設成零稅率或免稅的照商品頁，其他商品和運費照這裡。' : '整張發票都用這個課稅別。',
 				'default'     => self::TAX_TYPE_TAXABLE,
 			],
 			[
@@ -97,12 +109,8 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'label'       => '海外訂單課稅別',
 				'type'        => 'select',
 				'required'    => false,
-				'options'     => [
-					self::TAX_TYPE_TAXABLE => '應稅',
-					self::TAX_TYPE_ZERO    => '零稅率',
-					self::TAX_TYPE_FREE    => '免稅',
-				],
-				'description' => '當 invoice_data 提供非 TW/ROC 國別時使用。',
+				'options'     => self::TAX_TYPE_LABELS,
+				'description' => '目前 YS CART 沒有提供收件國家，海外訂單也照預設課稅別開立。',
 				'default'     => self::TAX_TYPE_ZERO,
 			],
 			[
@@ -142,7 +150,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'label'       => '紀錄 Giveme API log',
 				'type'        => 'toggle',
 				'required'    => false,
-				'description' => '僅紀錄已遮蔽 sign/password 的 request 與 response 摘要。',
+				'description' => '開啟時記錄每次送出和回應，關閉時只記錄錯誤。',
 				'default'     => '0',
 			],
 		];
@@ -187,8 +195,19 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			];
 		}
 
+		$tax_types = $this->invoice_tax_types( $invoice_data );
+		if ( count( $tax_types ) > 1 ) {
+			return [
+				'success'        => false,
+				'invoice_number' => '',
+				'random_code'    => '',
+				'raw'            => [],
+				'error'          => $this->mixed_tax_message( $invoice_data, $tax_types ),
+			];
+		}
+
 		try {
-			$payload = $this->build_issue_payload( $invoice_data );
+			$payload = $this->build_issue_payload( $invoice_data, $tax_types[0] );
 		} catch ( \Throwable $e ) {
 			return [
 				'success'        => false,
@@ -350,16 +369,15 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			return null;
 		}
 
-		return new YSGivemeApiClient( $uncode, $idno, $password );
+		return new YSGivemeApiClient( $uncode, $idno, $password, '1' === (string) ( $settings['debug_log'] ?? '0' ) );
 	}
 
 	/**
 	 * @param array<string,mixed> $invoice_data
 	 * @return array<string,mixed>
 	 */
-	private function build_issue_payload( array $invoice_data ): array {
+	private function build_issue_payload( array $invoice_data, string $tax_type ): array {
 		$is_b2b       = $this->is_b2b( $invoice_data );
-		$tax_type     = $this->map_tax_type( $invoice_data );
 		$total_fee    = (int) round( (float) ( $invoice_data['total_amount'] ?? 0 ) );
 		$tax_amount   = $this->resolve_tax_amount( $invoice_data, $tax_type, $total_fee );
 		$buyer_name   = trim( (string) ( $invoice_data['buyer_name'] ?? '' ) );
@@ -428,7 +446,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			}
 
 			$qty         = max( 1, (int) ( $item['qty'] ?? $item['quantity'] ?? 1 ) );
-			$line_amount = (int) round( (float) ( $item['amount'] ?? $item['line_total'] ?? $item['subtotal'] ?? 0 ) );
+			$line_amount = $this->line_amount( $item );
 			$money       = (int) round( $line_amount / $qty );
 			$name        = $this->clean_item_name( (string) ( $item['name'] ?? '商品' ) );
 
@@ -488,6 +506,77 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 		}
 
 		return $this->validated_tax_type( (string) ( $this->get_settings()['default_tax_type'] ?? self::TAX_TYPE_TAXABLE ), self::TAX_TYPE_TAXABLE );
+	}
+
+	/**
+	 * 這張發票的項目用到哪些課稅別（不重複）。
+	 *
+	 * 商品頁設成零稅率或免稅的照商品頁；其他商品、運費、手續費照設定。0 元的列不會影響課稅別。
+	 *
+	 * @param array<string,mixed> $invoice_data
+	 * @return non-empty-list<string>
+	 */
+	private function invoice_tax_types( array $invoice_data ): array {
+		$default = $this->map_tax_type( $invoice_data );
+		$types   = [];
+
+		foreach ( (array) ( $invoice_data['items'] ?? [] ) as $item ) {
+			if ( ! is_array( $item ) || 0 === $this->line_amount( $item ) ) {
+				continue;
+			}
+			$types[] = $this->product_tax_type( $item ) ?? $default;
+		}
+
+		return [] === $types ? [ $default ] : array_values( array_unique( $types ) );
+	}
+
+	/**
+	 * 有兩種以上課稅別、沒有送出時給店家的說明：只差在運費或手續費，和商品本身就不同，處理方法不一樣。
+	 *
+	 * @param array<string,mixed>    $invoice_data
+	 * @param non-empty-list<string> $tax_types
+	 */
+	private function mixed_tax_message( array $invoice_data, array $tax_types ): string {
+		$is_goods = static fn ( mixed $item ): bool => is_array( $item ) && 'order_item' === ( $item['source']['kind'] ?? 'order_item' );
+		$goods    = $this->invoice_tax_types( [ 'items' => array_filter( (array) $invoice_data['items'], $is_goods ) ] + $invoice_data );
+		$labels   = static fn ( array $types ): string => implode( '、', array_map( static fn ( string $type ): string => self::TAX_TYPE_LABELS[ $type ], $types ) );
+		$by_hand  = '請到 Giveme 後台分開開立，再回訂單頁按「已在發票平台手動開立」。';
+
+		if ( 1 === count( $goods ) ) {
+			return sprintf(
+				'商品是%1$s，運費或手續費是%2$s，一張發票只能有一種課稅別，所以沒有送出。如果店裡只賣%1$s商品，把 Giveme 設定的「預設課稅別」改成%1$s，再回來開立；如果也賣其他課稅別的商品，%3$s',
+				$labels( $goods ),
+				$labels( array_values( array_diff( $tax_types, $goods ) ) ),
+				$by_hand
+			);
+		}
+
+		return sprintf( '這張訂單的商品有%s，一張發票只能有一種課稅別，所以沒有送出。%s商品頁沒有設成零稅率或免稅的，照 Giveme 設定的「預設課稅別」。', $labels( $goods ), $by_hand );
+	}
+
+	/**
+	 * 商品頁的稅別換成 Giveme 的課稅別；不是零稅率或免稅時回 null。
+	 *
+	 * YS CART 的編號是 1 應稅、2 零稅率、3 免稅，和 Giveme 的 0、1、2 不同。YS CART 的「應稅」是每個商品的預設值，
+	 * 看不出店家有沒有設定過，所以當作沒有另外設定。
+	 *
+	 * @param array<string,mixed> $item
+	 */
+	private function product_tax_type( array $item ): ?string {
+		$source = is_array( $item['source'] ?? null ) ? $item['source'] : [];
+
+		return match ( (string) ( $source['tax_type'] ?? '' ) ) {
+			'2'     => self::TAX_TYPE_ZERO,
+			'3'     => self::TAX_TYPE_FREE,
+			default => null,
+		};
+	}
+
+	/**
+	 * @param array<string,mixed> $item
+	 */
+	private function line_amount( array $item ): int {
+		return (int) round( (float) ( $item['amount'] ?? $item['line_total'] ?? $item['subtotal'] ?? 0 ) );
 	}
 
 	private function validated_tax_type( string $tax_type, string $default ): string {

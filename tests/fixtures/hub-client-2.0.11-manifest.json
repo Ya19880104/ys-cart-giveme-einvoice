@@ -1,0 +1,138 @@
+{
+  "schema": "ys-addon-hub-client-owner/v1",
+  "plugin": "ys-cart-giveme-einvoice",
+  "owner": "tests/regression/v30001_hub_client_consumer_contract.php",
+  "release": {
+    "entry": "ys-cart-giveme-einvoice.php",
+    "constant": "YS_GIVEME_EINVOICE_VERSION",
+    "version": "0.1.3"
+  },
+  "bundle": {
+    "root": "vendor/yangsheep/ys-plugin-hub-client",
+    "version": "2.0.11",
+    "mode": "full",
+    "file_count": 23,
+    "file_manifest_sha256": "e303f59af68000fbe2c78e1c79440a19c12f2adb834b531f63312dd0e723521e",
+    "files": [
+      {
+        "path": "assets/css/ys-marketplace.css",
+        "bytes": 30216,
+        "sha256": "43ad2ca7a08759247f67accd9401b2c391ba6d8e78a888c98ecab7726fbc4804"
+      },
+      {
+        "path": "assets/js/ys-marketplace.js",
+        "bytes": 60608,
+        "sha256": "8266b55d78a961d6aacbd6a779c9f88f72e02ae0f9bd931f4f72d0dfde89b0f3"
+      },
+      {
+        "path": "composer.json",
+        "bytes": 385,
+        "sha256": "2f43762e59041e971e68737c1187b5d1ba306ff5f67f1876c131ead44588ea91"
+      },
+      {
+        "path": "index.php",
+        "bytes": 28,
+        "sha256": "bd48c24ce4500e60d2524571756787283f0d3fbfa50b116331309c09773f0cd1"
+      },
+      {
+        "path": "src/Admin/YSHubRestController.php",
+        "bytes": 38994,
+        "sha256": "5172011ebc87c26ae61622ee5b1759bbf95efc9a5858ca2a6baf45f95699f7ca"
+      },
+      {
+        "path": "src/Admin/YSToolboxBrandingCompatibility.php",
+        "bytes": 1166,
+        "sha256": "348699a68e25a2ba88867adf2a20cd56e71efd5579c057b013f780a0fa110839"
+      },
+      {
+        "path": "src/Admin/YSToolboxLabelPass.php",
+        "bytes": 5030,
+        "sha256": "d05c7f08e3b4ae08231398ef08f52bd6228bcb464e0274010aaad0f9bc0df970"
+      },
+      {
+        "path": "src/Admin/YSToolboxMenuLabel.php",
+        "bytes": 1128,
+        "sha256": "11b5614d4e98e5e197e14297e64f9dd1d40606cdc75f1afaf713beb7544a4ef1"
+      },
+      {
+        "path": "src/Admin/YSToolboxMenuNormalizer.php",
+        "bytes": 5594,
+        "sha256": "2fbecce17e4c9fa7793ad5a896b59bef315b63bd6084a08dfeec8039abb4a65d"
+      },
+      {
+        "path": "src/Database/YSHubClientLogRepo.php",
+        "bytes": 11371,
+        "sha256": "e558ab70615750bb01ad2cb3f1611af24103bef6edafa2bdc8f9624abcb69c85"
+      },
+      {
+        "path": "src/Database/YSHubClientSettingsRepo.php",
+        "bytes": 6555,
+        "sha256": "b7f820a676b7a005f4ebc429ae2265393cc20690724e9c8a36ad6e6109323f3f"
+      },
+      {
+        "path": "src/Database/YSHubClientTableMaker.php",
+        "bytes": 29885,
+        "sha256": "2014cf631eba8dccd6da6bf59b649d94a96d09a69770909780fd6e7284572e4f"
+      },
+      {
+        "path": "src/Http/YSCircuitBreaker.php",
+        "bytes": 4027,
+        "sha256": "60cc473db1d4fb08cfd1785f12ce4fd48c8ffb07123c3020c91bf9bcee54010f"
+      },
+      {
+        "path": "src/Http/YSHubApiClient.php",
+        "bytes": 7596,
+        "sha256": "a98cb6b64d7da5bb5fb6a470f05e1f92bcc54aa066c50fa41339b5fe626d4d31"
+      },
+      {
+        "path": "src/Marketplace/YSMarketplaceInstaller.php",
+        "bytes": 14532,
+        "sha256": "f2b9bfb2743295eb7af5268b8b1a87bf554542b7752fe7b23a21f72933e52cf3"
+      },
+      {
+        "path": "src/Marketplace/YSMarketplacePage.php",
+        "bytes": 4962,
+        "sha256": "bc2e079852679089e5b11be2e12b3e60049460079174bdb5c1d3a42bb496cba4"
+      },
+      {
+        "path": "src/Registry/YSEndpointRegistry.php",
+        "bytes": 1505,
+        "sha256": "f00966b2ebcfa03bb7492fd335fe59904debc9356850df8c66e0e9a3186b1c82"
+      },
+      {
+        "path": "src/Updater/YSPluginInfo.php",
+        "bytes": 12394,
+        "sha256": "31da7c52fdfc3679de4c0882d761144ca0c0f0ac76c4555926f2e6b82bee41f3"
+      },
+      {
+        "path": "src/Updater/YSUpdateChecker.php",
+        "bytes": 11289,
+        "sha256": "242ea642dbb89f4820c276ad2954063edc3d0d96558da8a4ab971943e96cac68"
+      },
+      {
+        "path": "src/YSPluginHubClient.php",
+        "bytes": 10390,
+        "sha256": "dbbb235f409f4e65a5e3def2bb0fd90daa75b8b9b391d50f8fa42ef899a9161c"
+      },
+      {
+        "path": "templates/logs-page.php",
+        "bytes": 13677,
+        "sha256": "df8979d70a307049f1b89fba2e688976cf38b495671b82fdda17c173cdb29d5f"
+      },
+      {
+        "path": "templates/marketplace-page.php",
+        "bytes": 2670,
+        "sha256": "d6e6d7b8b508abd0a6b350a4111ca4a793bd95485f62fea852fe26c4cfec825f"
+      },
+      {
+        "path": "ys-plugin-hub-client.php",
+        "bytes": 8980,
+        "sha256": "11b5ef8c659df566d485bcf2b6abd40bfa8bc8135baa154f03ff5493481f8535"
+      }
+    ]
+  },
+  "integrity": {
+    "form": "recursively-key-sorted-minified-json-utf8-lf-with-manifest_sha256-empty",
+    "manifest_sha256": "073b154b3465c5a887a356641600c277307956ef0b67e460a5ab1ef0dade0cb3"
+  }
+}

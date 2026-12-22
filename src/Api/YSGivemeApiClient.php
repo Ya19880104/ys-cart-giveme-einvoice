@@ -16,14 +16,24 @@ final class YSGivemeApiClient {
 	private const ENDPOINT     = 'https://www.giveme.com.tw/invoice.do';
 	private const HTTP_TIMEOUT = 30;
 
+	/** 日誌裡整格遮住的欄位（小寫、不含底線）。Giveme 的載具放在 phone 或 orderCode。 */
+	private const MASKED_FIELDS = [
+		'password', 'sign', 'email', 'phone', 'mobile', 'tel', 'telephone', 'address', 'addr', 'customername', 'buyername', 'name', 'ordercode', 'carrierid',
+	];
+
 	private string $uncode;
 	private string $idno;
 	private string $password;
+	private bool $log_traffic;
 
-	public function __construct( string $uncode, string $idno, string $password ) {
-		$this->uncode   = trim( $uncode );
-		$this->idno     = trim( $idno );
-		$this->password = trim( $password );
+	/**
+	 * @param bool $log_traffic 記錄每次送出和成功的回應；關閉時只記錄錯誤。
+	 */
+	public function __construct( string $uncode, string $idno, string $password, bool $log_traffic = false ) {
+		$this->uncode      = trim( $uncode );
+		$this->idno        = trim( $idno );
+		$this->password    = trim( $password );
+		$this->log_traffic = $log_traffic;
 	}
 
 	/**
@@ -109,7 +119,7 @@ final class YSGivemeApiClient {
 		}
 
 		$result = YSGivemeApiResponse::from_json( $resp_body );
-		$this->log_response( $op, $result );
+		$this->log_response( $op, $result, $payload );
 
 		return $result;
 	}
@@ -137,24 +147,34 @@ final class YSGivemeApiClient {
 	}
 
 	/**
-	 * @param array<string,mixed> $payload
-	 * @return array<string,mixed>
+	 * 遮住日誌裡的密鑰和個人資料：欄位名對得上的整格遮；其他文字出現 $sent 送出的 Email 或載具時，遮那一段。
+	 *
+	 * @param array<int|string,mixed> $data
+	 * @param array<string,mixed>     $sent
+	 * @return array<int|string,mixed>
 	 */
-	private function redact_payload( array $payload ): array {
-		foreach ( [ 'password', 'sign' ] as $secret_key ) {
-			if ( array_key_exists( $secret_key, $payload ) ) {
-				$payload[ $secret_key ] = '***';
+	private function redact( array $data, array $sent ): array {
+		$private = array_filter( [ $sent['email'] ?? '', $sent['phone'] ?? '', $sent['orderCode'] ?? '' ], static fn ( string $value ): bool => strlen( $value ) > 3 );
+
+		foreach ( $data as $key => $value ) {
+			if ( is_array( $value ) ) {
+				// 商品明細的 name 是品名，不是個人資料。
+				$data[ $key ] = 'items' === $key ? $value : $this->redact( $value, $sent );
+			} elseif ( in_array( strtolower( str_replace( '_', '', (string) $key ) ), self::MASKED_FIELDS, true ) ) {
+				$data[ $key ] = '' === (string) $value ? '' : '***';
+			} elseif ( is_string( $value ) ) {
+				$data[ $key ] = str_replace( $private, '***', $value );
 			}
 		}
 
-		return $payload;
+		return $data;
 	}
 
 	/**
 	 * @param array<string,mixed> $payload
 	 */
 	private function log_request( string $op, string $url, array $payload ): void {
-		if ( ! class_exists( YSLogger::class ) ) {
+		if ( ! $this->log_traffic || ! class_exists( YSLogger::class ) ) {
 			return;
 		}
 
@@ -166,23 +186,29 @@ final class YSGivemeApiClient {
 				'endpoint' => $url,
 				'uncode'  => $this->uncode,
 				'idno'    => $this->idno,
-				'payload' => $this->redact_payload( $payload ),
+				'payload' => $this->redact( $payload, $payload ),
 			]
 		);
 	}
 
-	private function log_response( string $op, YSGivemeApiResponse $response ): void {
-		if ( ! class_exists( YSLogger::class ) ) {
+	/**
+	 * @param array<string,mixed> $sent
+	 */
+	private function log_response( string $op, YSGivemeApiResponse $response, array $sent ): void {
+		if ( ( $response->success() && ! $this->log_traffic ) || ! class_exists( YSLogger::class ) ) {
 			return;
 		}
 
-		$context = [
-			'op'      => $op,
-			'success' => $response->success(),
-			'status'  => $response->status(),
-			'message' => $response->message(),
-			'raw'     => $this->redact_payload( $response->to_array() ),
-		];
+		$context = $this->redact(
+			[
+				'op'      => $op,
+				'success' => $response->success(),
+				'status'  => $response->status(),
+				'message' => $response->message(),
+				'raw'     => $response->to_array(),
+			],
+			$sent
+		);
 
 		if ( $response->success() ) {
 			YSLogger::info( 'giveme-api', sprintf( '[%s] success', $op ), $context );

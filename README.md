@@ -1,5 +1,7 @@
 # YS CART Giveme E-Invoice
 
+**v0.1.3 | Bundled YS Plugin Hub Client 2.0.11**
+
 Independent YS CART invoice provider addon for Giveme electronic invoices.
 
 This addon registers the `giveme` invoice provider through the YS CART provider manifest lifecycle. It supports Giveme B2C issue, B2B issue, void, and query APIs. The admin screen uses the native YS CART admin shell and `.ysca-*` UI primitives.
@@ -18,6 +20,32 @@ This addon registers the `giveme` invoice provider through the YS CART provider 
 3. Activate **YS CART Giveme E-Invoice**.
 4. Open **YS CART > Electronic Invoice > Giveme** and enter the Giveme credentials.
 
+## 使用前請先看
+
+- **目前請在訂單頁手動開立和作廢。** 本外掛還不支援 YS CART 的自動開立與自動作廢。請到 YS CART 的發票設定，把「開立模式」選成手動，並關閉「取消訂單自動作廢」。
+  - YS CART 3.0.5.1 以前：這兩項開著時，發票不會自動開立或作廢，同一張訂單排在後面的處理（例如自動出貨、購物金）也會停在等待重試。
+  - YS CART 3.0.6 起：開著也不會影響同一張訂單的其他處理，發票仍要手動開立和作廢。
+- **一張發票只能有一種課稅別。** 同一張訂單有兩種以上課稅別時不會送出，發票紀錄會寫原因和處理方法。
+- **零稅率發票沒有送出通關方式註記。** 開立前請先向 Giveme 確認要不要另外補登。
+- **海外訂單也照「預設課稅別」開立。** 目前 YS CART 沒有提供收件國家，「海外訂單課稅別」還用不到。
+
+## 課稅別照哪裡
+
+| 項目 | YS CART 3.0.4 以上 | 較早的 YS CART |
+|---|---|---|
+| 商品頁設成零稅率或免稅的商品 | 照商品頁 | 照「預設課稅別」 |
+| 其他商品 | 照「預設課稅別」 | 照「預設課稅別」 |
+| 運費、手續費 | 照「預設課稅別」 | 照「預設課稅別」 |
+
+商品和運費的課稅別不同時：
+
+- 店裡只賣免稅商品：把「預設課稅別」改成免稅，商品和運費就會一起開成免稅。只賣零稅率商品時同理。
+- 店裡也賣其他課稅別的商品：到 Giveme 後台分開開立，再回訂單頁按「已在發票平台手動開立」。
+
+## 日誌
+
+「紀錄 Giveme API log」開啟時記錄每次送出和回應，關閉時只記錄錯誤。密碼、簽章、姓名、電話、地址、Email 和載具都會遮住。
+
 ## Supported Invoice Flows
 
 - B2C issue through Giveme `addB2C`.
@@ -30,7 +58,7 @@ Customer invoice file or print URL support is intentionally fail-closed until Gi
 
 ## Release Policy
 
-Public release packages contain only merchant-facing plugin files, public docs, public SDK/skill helpers, templates, and bundled runtime dependencies required for YS Hub registration. Development tests, build scripts, internal artifacts, local environment files, and reverse-engineering material are excluded.
+Public release packages contain only merchant-facing plugin files, public docs, public SDK/skill helpers, templates, and bundled runtime dependencies required for YS Hub registration. Development tests and build scripts are not included in the release zip.
 
 ## License
 

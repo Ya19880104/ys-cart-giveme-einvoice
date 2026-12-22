@@ -31,6 +31,7 @@ final class YSGivemePlugin {
 		add_filter( 'ys_ec_invoice_provider_settings_url', [ $this, 'filter_invoice_provider_settings_url' ], 10, 3 );
 
 		if ( class_exists( YSGivemeAdmin::class ) ) {
+			add_filter( 'ys_ec_admin_kh_addon_routes', [ YSGivemeAdmin::class, 'khamba_routes' ] );
 			YSGivemeAdmin::register_admin_post_handlers();
 			add_action( 'admin_notices', [ $this, 'maybe_render_password_notice' ] );
 		}
@@ -90,7 +91,8 @@ final class YSGivemePlugin {
 	}
 
 	public function maybe_render_password_notice(): void {
-		if ( ! is_admin() || ! current_user_can( 'manage_options' ) ) {
+		// 有原位提示的 YS CART 在設定頁的密碼欄下方說明，不另外在每個後台頁放提示框。
+		if ( ! is_admin() || ! current_user_can( 'manage_options' ) || YSGivemeAdmin::has_inline_feedback() ) {
 			return;
 		}
 
@@ -125,6 +127,6 @@ final class YSGivemePlugin {
 	}
 
 	public function get_version(): string {
-		return defined( 'YS_GIVEME_EINVOICE_VERSION' ) ? YS_GIVEME_EINVOICE_VERSION : '0.1.2';
+		return defined( 'YS_GIVEME_EINVOICE_VERSION' ) ? YS_GIVEME_EINVOICE_VERSION : '0.1.3';
 	}
 }

@@ -31,7 +31,7 @@ $field_groups = [
 	],
 	'tax'      => [
 		'title'       => __( '課稅設定', 'ys-cart-giveme-einvoice' ),
-		'description' => __( '當 YS CART 發票資料未提供明確稅別時使用。', 'ys-cart-giveme-einvoice' ),
+		'description' => __( '開立發票時使用的課稅別。', 'ys-cart-giveme-einvoice' ),
 		'fields'      => [ 'default_tax_type', 'oversea_tax_type' ],
 	],
 	'carriers' => [
@@ -41,7 +41,7 @@ $field_groups = [
 	],
 	'advanced' => [
 		'title'       => __( '進階設定', 'ys-cart-giveme-einvoice' ),
-		'description' => __( '紀錄 API 摘要時會遮蔽 sign 與 password。', 'ys-cart-giveme-einvoice' ),
+		'description' => __( '日誌會遮住密碼、簽章、姓名、電話、地址、Email 和載具。', 'ys-cart-giveme-einvoice' ),
 		'fields'      => [ 'debug_log' ],
 	],
 ];
@@ -130,7 +130,9 @@ $render_field = static function ( array $field ) use ( $settings ): void {
 };
 ?>
 
-<?php if ( null !== $notice ) : ?>
+<?php if ( null !== $notice && 'save_error' === $notice['type'] && class_exists( \YangSheep\Ecommerce\Admin\Partials\YSAdminNoticePartial::class ) ) : ?>
+	<?php \YangSheep\Ecommerce\Admin\Partials\YSAdminNoticePartial::render( [ 'tone' => 'danger', 'text' => $notice['message'] ] ); ?>
+<?php elseif ( null !== $notice ) : ?>
 	<?php $notice_class = 'success' === $notice['type'] ? 'notice-success' : 'notice-error'; ?>
 	<div class="notice <?php echo esc_attr( $notice_class ); ?> is-dismissible ysca-notice-spaced" role="status">
 		<p><?php echo esc_html( $notice['message'] ); ?></p>
@@ -157,6 +159,9 @@ $render_field = static function ( array $field ) use ( $settings ): void {
 				<p class="description">
 					<?php esc_html_e( '啟用後，YS CART 會將電子發票開立、作廢與查詢交由 Giveme provider 處理。', 'ys-cart-giveme-einvoice' ); ?>
 				</p>
+<?php if ( '' !== $admin_class::manual_issue_hint() ) : ?>
+				<p class="description"><?php echo esc_html( $admin_class::manual_issue_hint() ); ?></p>
+<?php endif; ?>
 			</div>
 			<div>
 				<label class="ysca-switch-label ysca-switch-label--trailing" for="ys-ec-giveme-enabled">
