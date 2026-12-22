@@ -172,7 +172,7 @@ final class YSGivemeAdmin {
 		return [
 			[
 				'key'         => 'uncode',
-				'label'       => '統一編號 uncode',
+				'label'       => '統一編號',
 				'type'        => 'text',
 				'required'    => true,
 				'placeholder' => '',
@@ -181,7 +181,7 @@ final class YSGivemeAdmin {
 			],
 			[
 				'key'         => 'idno',
-				'label'       => '帳號 idno',
+				'label'       => '帳號',
 				'type'        => 'text',
 				'required'    => true,
 				'placeholder' => '',
@@ -190,7 +190,7 @@ final class YSGivemeAdmin {
 			],
 			[
 				'key'         => 'password',
-				'label'       => 'API password',
+				'label'       => 'API 密碼',
 				'type'        => 'password',
 				'required'    => true,
 				'placeholder' => '',
@@ -358,7 +358,12 @@ final class YSGivemeAdmin {
 
 		/* translators: %s: 欄位名稱，用頓號隔開。 */
 		$text = sprintf( __( 'Giveme 已啟用，但還沒有填好：%s。請到 Giveme 設定頁填好並儲存，這裡才會出現 Giveme。', 'ys-cart-giveme-einvoice' ), implode( '、', $missing ) );
-		YSAdminTextPartial::render( [ 'text' => $text, 'tag' => 'p', 'tone' => 'muted' ] );
+		if ( class_exists( YSAdminTextPartial::class ) ) {
+			YSAdminTextPartial::render( [ 'text' => $text, 'tag' => 'p', 'tone' => 'muted' ] );
+			return;
+		}
+		// YS CART 3.0.0 以前沒有這個元件，用 WordPress 的說明文字樣式。
+		printf( '<p class="description">%s</p>', esc_html( $text ) );
 	}
 
 	/** 訂單頁：說明必填缺哪幾欄、為什麼沒有自動開立，或為什麼沒有自動作廢。 */
@@ -402,7 +407,7 @@ final class YSGivemeAdmin {
 	/** 已儲存的密碼解不開時的說明；沒有問題回空字串。 */
 	public static function password_error(): string {
 		return self::password_needs_reentry()
-			? __( '已儲存的 API password 無法解密，請重新輸入後儲存。', 'ys-cart-giveme-einvoice' )
+			? __( '已儲存的 API 密碼無法解密，請重新輸入後儲存。', 'ys-cart-giveme-einvoice' )
 			: '';
 	}
 

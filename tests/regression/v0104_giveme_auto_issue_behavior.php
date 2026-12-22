@@ -463,9 +463,9 @@ namespace {
 	$account = get_option( 'ys_ec_giveme_settings' );
 	$check( 'L1 都填好了：名單裡有 Giveme，訂單頁沒有多出說明', [ true, '' ], [ $listed(), $note() ] );
 	$set_option( 'ys_ec_giveme_settings', [ 'uncode' => '12345678' ] );
-	$check( 'L2 帳號密碼沒有填：寫出缺帳號和密碼', [ false, $unfilled( '帳號 idno、API password' ) ], [ $listed(), $note() ] );
+	$check( 'L2 帳號密碼沒有填：寫出缺帳號和密碼', [ false, $unfilled( '帳號、API 密碼' ) ], [ $listed(), $note() ] );
 	$set_option( 'ys_ec_giveme_settings', null );
-	$check( 'L3 從來沒有存過設定：三欄都寫', [ false, $unfilled( '統一編號 uncode、帳號 idno、API password' ) ], [ $listed(), $note() ] );
+	$check( 'L3 從來沒有存過設定：三欄都寫', [ false, $unfilled( '統一編號、帳號、API 密碼' ) ], [ $listed(), $note() ] );
 	$check( 'L4 顧客的訂單頁看不到', [], $private() );
 	$set_option( 'ys_provider_ys_giveme_enabled', '0' );
 	$check( 'L5 沒有啟用 Giveme：不寫', [ false, '' ], [ $listed(), $note() ] );

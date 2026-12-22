@@ -165,7 +165,7 @@ $render_field = static function ( array $field ) use ( $settings ): void {
 			</div>
 			<div>
 				<label class="ysca-switch-label ysca-switch-label--trailing" for="ys-ec-giveme-enabled">
-					<span><?php esc_html_e( '啟用 provider', 'ys-cart-giveme-einvoice' ); ?></span>
+					<span><?php esc_html_e( '啟用 Giveme 電子發票', 'ys-cart-giveme-einvoice' ); ?></span>
 					<span class="ysca-switch" aria-hidden="true">
 						<input
 							type="checkbox"

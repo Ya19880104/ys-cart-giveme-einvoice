@@ -90,7 +90,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 		return [
 			[
 				'key'         => 'uncode',
-				'label'       => '統一編號 uncode',
+				'label'       => '統一編號',
 				'type'        => 'text',
 				'required'    => true,
 				'placeholder' => '請輸入 Giveme 統一編號',
@@ -99,20 +99,20 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			],
 			[
 				'key'         => 'idno',
-				'label'       => '帳號 idno',
+				'label'       => '帳號',
 				'type'        => 'text',
 				'required'    => true,
-				'placeholder' => '請輸入 Giveme idno',
+				'placeholder' => '請輸入 Giveme 帳號',
 				'description' => '簽章使用的 Giveme 帳號識別。',
 				'default'     => '',
 			],
 			[
 				'key'         => 'password',
-				'label'       => 'API password',
+				'label'       => 'API 密碼',
 				'type'        => 'password',
 				'required'    => true,
-				'placeholder' => '請輸入 Giveme API password',
-				'description' => '簽章使用的密碼。儲存時會透過 YS CART 加密工具保存。',
+				'placeholder' => '請輸入 Giveme API 密碼',
+				'description' => '簽章使用的密碼。儲存後不會再顯示。',
 				'default'     => '',
 			],
 			[
@@ -138,7 +138,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'label'       => '啟用 Giveme 會員載具',
 				'type'        => 'toggle',
 				'required'    => false,
-				'description' => 'B2C 會員載具會把載具值送入 orderCode。',
+				'description' => '',
 				'default'     => '1',
 			],
 			[
@@ -146,7 +146,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'label'       => '啟用手機條碼',
 				'type'        => 'toggle',
 				'required'    => false,
-				'description' => '手機條碼會把載具值送入 phone。',
+				'description' => '',
 				'default'     => '1',
 			],
 			[
@@ -154,7 +154,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'label'       => '啟用自然人憑證',
 				'type'        => 'toggle',
 				'required'    => false,
-				'description' => '自然人憑證會把載具值送入 phone。',
+				'description' => '',
 				'default'     => '1',
 			],
 			[
@@ -162,15 +162,15 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'label'       => '啟用捐贈',
 				'type'        => 'toggle',
 				'required'    => false,
-				'description' => '捐贈發票會送出 donationCode 與 state=1。',
+				'description' => '',
 				'default'     => '1',
 			],
 			[
 				'key'         => 'debug_log',
-				'label'       => '紀錄 Giveme API log',
+				'label'       => '記錄每次送出與回應',
 				'type'        => 'toggle',
 				'required'    => false,
-				'description' => '開啟時記錄每次送出和回應，關閉時只記錄錯誤。',
+				'description' => '平常不用開。查問題時再打開，關閉時只記錄錯誤。',
 				'default'     => '0',
 			],
 		];

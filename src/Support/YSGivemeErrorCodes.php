@@ -25,7 +25,9 @@ final class YSGivemeErrorCodes {
 
 	private const BUYER = '/[買买][方受]|客[戶户]|[顧顾]客/u';
 
-	private const NO_INVOICE_NUMBERS = '/(?:字[軌轨]|[發发]票[號号][碼码]).*(?:用完|用[盡尽]|不足|不[夠够])|字[軌轨].*(?:未|[沒没]有|[無无]|不存在)|(?:[沒没]有|[無无]).*字[軌轨]/u';
+	private const NUMBERS_NOT_SET = '/字[軌轨].*(?:未|[沒没]有?)[設设]|(?:未|[沒没]有?)[設设].*字[軌轨]/u';
+
+	private const NO_INVOICE_NUMBERS = '/(?:字[軌轨]|[發发]票[號号][碼码]).*(?:用完|用[盡尽]|不足|不[夠够])|字[軌轨].*(?:未|[沒没]有|[無无]|不存在)|(?:未|[沒没]有|[無无]).*字[軌轨]/u';
 
 	/** Giveme 明確說失敗時的說明；認不出的照 Giveme 的原文。$action 是「開立」「作廢」或「查詢」。 */
 	public static function rejected( string $message, string $action ): string {
@@ -79,6 +81,10 @@ final class YSGivemeErrorCodes {
 			return 1 === preg_match( self::BUYER, $message )
 				? "買方的統一編號不正確。{$by_hand}"
 				: "統一編號不正確。請核對 Giveme 設定頁的統一編號，改好並儲存，再回到這張訂單按一次開立。設定頁沒有錯、訂單開給公司的，{$by_hand}";
+		}
+
+		if ( $issuing && 1 === preg_match( self::NUMBERS_NOT_SET, $message ) ) {
+			return 'Giveme 那邊還沒有設定這一期的字軌，請到 Giveme 後台設定後，再按「手動開立發票」。';
 		}
 
 		if ( $issuing && 1 === preg_match( self::NO_INVOICE_NUMBERS, $message ) ) {

@@ -18,7 +18,7 @@ declare( strict_types=1 );
 
 const SAVED_TEXT    = '設定已儲存。';
 const FAILED_TEXT   = '設定未完整儲存，請重新整理後再試';
-const PASSWORD_TEXT = '已儲存的 API password 無法解密，請重新輸入後儲存。';
+const PASSWORD_TEXT = '已儲存的 API 密碼無法解密，請重新輸入後儲存。';
 const DISABLED_TEXT = 'Giveme 設定已儲存，Giveme 已停用。';
 
 $root = dirname( __DIR__, 2 );
@@ -173,7 +173,7 @@ $setup_hint = static function ( string $core, array $filled, string $id = 'provi
 $setup_text = static fn ( string $fields ): string => "還沒有填好：{$fields}。填好並儲存後，訂單頁才會出現 Giveme。";
 $account    = [ 'uncode' => '12345678', 'idno' => 'demo', 'password' => 'demo-pass' ];
 foreach ( [ '新核心' => [ $core, 'kh' ], '舊核心' => [ $fallback, 'kh' ], '較舊的畫面' => [ $core, 'v3-legacy' ] ] as $name => [ $dir, $mode ] ) {
-	$check( "{$name}：啟用了但必填沒有填好，開關下方寫出缺哪幾欄；都填好、沒有啟用時不寫", [ $setup_text( '統一編號 uncode、帳號 idno、API password' ), $setup_text( '帳號 idno' ), '', '' ], [
+	$check( "{$name}：啟用了但必填沒有填好，開關下方寫出缺哪幾欄；都填好、沒有啟用時不寫", [ $setup_text( '統一編號、帳號、API 密碼' ), $setup_text( '帳號' ), '', '' ], [
 		$setup_hint( $dir, [], mode: $mode ), $setup_hint( $dir, [ 'idno' => ' ' ] + $account, mode: $mode ), $setup_hint( $dir, $account, mode: $mode ), $setup_hint( $dir, [], mode: $mode, enabled: '0' ),
 	] );
 }

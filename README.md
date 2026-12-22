@@ -46,9 +46,20 @@ This addon registers the `giveme` invoice provider through the YS CART provider 
 - 店裡只賣免稅商品：把「預設課稅別」改成免稅，商品和運費就會一起開成免稅。只賣零稅率商品時同理。
 - 店裡也賣其他課稅別的商品：到 Giveme 後台分開開立，再回訂單頁按「已在發票平台手動開立」。
 
+## 設定頁和 Giveme 文件的名稱對照
+
+| 設定頁 | Giveme 文件 |
+|---|---|
+| 統一編號 | `uncode` |
+| 帳號 | `idno` |
+| API 密碼 | 簽章用的 password，不會直接送出 |
+| Giveme 會員載具 | `orderCode` |
+| 手機條碼、自然人憑證 | `phone` |
+| 捐贈 | `donationCode`，並帶 `state=1` |
+
 ## 日誌
 
-「紀錄 Giveme API log」開啟時記錄每次送出和回應，關閉時只記錄錯誤。帳號、密碼、簽章、姓名、電話、地址、Email 和載具都會遮住。
+「記錄每次送出與回應」平常不用開，查問題時再打開；關閉時只記錄錯誤。帳號、密碼、簽章、姓名、電話、地址、Email 和載具都會遮住。
 
 ## Supported Invoice Flows
 

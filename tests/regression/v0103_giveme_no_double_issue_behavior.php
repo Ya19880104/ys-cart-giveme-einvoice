@@ -319,10 +319,15 @@ namespace {
 	$again    = '再回到這張訂單按一次';
 	$by_hand  = '請跟顧客確認統一編號，到 Giveme 後台開立，再回訂單頁按「已在發票平台手動開立」。';
 	$numbers  = "字軌已用完，或這一期的字軌還沒有設定。請到 Giveme 後台補上字軌，{$again}開立。";
+	$not_set  = 'Giveme 那邊還沒有設定這一期的字軌，請到 Giveme 後台設定後，再按「手動開立發票」。';
 	$uncode   = "統一編號不正確。請核對 Giveme 設定頁的統一編號，改好並儲存，{$again}開立。設定頁沒有錯、訂單開給公司的，{$by_hand}";
 	$explains = [
 		'字軌已用完'         => $numbers,
-		'本期字軌未設定'     => $numbers,
+		'本期字軌未設定'     => $not_set,
+		'本期未設定字軌'     => $not_set,
+		'尚未设定字轨'       => $not_set,
+		'字軌沒有設定'       => $not_set,
+		'未取得字軌'         => $numbers,
 		'發票號碼不足'       => $numbers,
 		'发票号码已用完'     => $numbers,
 		'無可用字軌'         => $numbers,

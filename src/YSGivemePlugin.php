@@ -124,7 +124,7 @@ final class YSGivemePlugin {
 		printf(
 			'<div class="notice notice-error"><p><strong>%s</strong><br>%s</p><p><a class="button button-primary" href="%s">%s</a></p></div>',
 			esc_html__( 'Giveme 電子發票密碼需要重新輸入', 'ys-cart-giveme-einvoice' ),
-			esc_html__( '目前儲存的 API password 無法以此站台金鑰解密。為避免使用錯誤憑證送出發票，provider 會暫停啟用直到重新儲存密碼。', 'ys-cart-giveme-einvoice' ),
+			esc_html__( '目前儲存的 API 密碼無法以此站台金鑰解密。為避免使用錯誤憑證送出發票，provider 會暫停啟用直到重新儲存密碼。', 'ys-cart-giveme-einvoice' ),
 			esc_url( admin_url( 'admin.php?page=ys-provider-giveme' ) ),
 			esc_html__( '前往 Giveme 設定', 'ys-cart-giveme-einvoice' )
 		);

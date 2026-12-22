@@ -87,7 +87,7 @@ Form::render( [
 		if ( '' !== $save_error ) {
 			Notice::line( [ 'tone' => 'danger', 'text' => $save_error ] );
 		}
-		Field::open( [ 'label' => esc_html__( '啟用 provider', 'ys-cart-giveme-einvoice' ), 'for' => 'ys-ec-giveme-enabled', 'hint' => YSGivemeAdmin::enable_hint(), 'control' => [ 'type' => 'toggle', 'name' => YSGivemeAdmin::OPTION_ENABLED, 'value' => '1', 'checked' => $enabled ] ] );
+		Field::open( [ 'label' => esc_html__( '啟用 Giveme 電子發票', 'ys-cart-giveme-einvoice' ), 'for' => 'ys-ec-giveme-enabled', 'hint' => YSGivemeAdmin::enable_hint(), 'control' => [ 'type' => 'toggle', 'name' => YSGivemeAdmin::OPTION_ENABLED, 'value' => '1', 'checked' => $enabled ] ] );
 		Field::close();
 		Card::close();
 		foreach ( $groups as $id => [ $title, $description, $keys ] ) {

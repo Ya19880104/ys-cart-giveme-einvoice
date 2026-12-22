@@ -17,6 +17,58 @@
   ],
   "text_changes": [
     [
+      "<span>啟用 Giveme 電子發票</span>",
+      "<span>啟用 provider</span>"
+    ],
+    [
+      "\t\t\t統一編號\t\t</label>",
+      "\t\t\t統一編號 uncode\t\t</label>"
+    ],
+    [
+      "\t\t\t帳號\t\t</label>",
+      "\t\t\t帳號 idno\t\t</label>"
+    ],
+    [
+      "\t\t\tAPI 密碼\t\t</label>",
+      "\t\t\tAPI password\t\t</label>"
+    ],
+    [
+      "\t\t\t記錄每次送出與回應\t\t</label>",
+      "\t\t\t紀錄 Giveme API log\t\t</label>"
+    ],
+    [
+      "請輸入 Giveme 帳號",
+      "請輸入 Giveme idno"
+    ],
+    [
+      "請輸入 Giveme API 密碼",
+      "請輸入 Giveme API password"
+    ],
+    [
+      "儲存後不會再顯示。",
+      "儲存時會透過 YS CART 加密工具保存。"
+    ],
+    [
+      "已儲存的 API 密碼無法解密",
+      "已儲存的 API password 無法解密"
+    ],
+    [
+      "\t\t\t</label>\n\t\t\n\t\t\t</div>\n\t\t<div class=\"ysca-field\">\n\t\t<label class=\"ysca-field__label\" for=\"ys-ec-giveme-enable_mobile_carrier\">",
+      "\t\t\t</label>\n\t\t\n\t\t\t\t\t<p class=\"description ysca-field__hint\">B2C 會員載具會把載具值送入 orderCode。</p>\n\t\t\t</div>\n\t\t<div class=\"ysca-field\">\n\t\t<label class=\"ysca-field__label\" for=\"ys-ec-giveme-enable_mobile_carrier\">"
+    ],
+    [
+      "\t\t\t</label>\n\t\t\n\t\t\t</div>\n\t\t<div class=\"ysca-field\">\n\t\t<label class=\"ysca-field__label\" for=\"ys-ec-giveme-enable_cdc_carrier\">",
+      "\t\t\t</label>\n\t\t\n\t\t\t\t\t<p class=\"description ysca-field__hint\">手機條碼會把載具值送入 phone。</p>\n\t\t\t</div>\n\t\t<div class=\"ysca-field\">\n\t\t<label class=\"ysca-field__label\" for=\"ys-ec-giveme-enable_cdc_carrier\">"
+    ],
+    [
+      "\t\t\t</label>\n\t\t\n\t\t\t</div>\n\t\t<div class=\"ysca-field\">\n\t\t<label class=\"ysca-field__label\" for=\"ys-ec-giveme-enable_donate\">",
+      "\t\t\t</label>\n\t\t\n\t\t\t\t\t<p class=\"description ysca-field__hint\">自然人憑證會把載具值送入 phone。</p>\n\t\t\t</div>\n\t\t<div class=\"ysca-field\">\n\t\t<label class=\"ysca-field__label\" for=\"ys-ec-giveme-enable_donate\">"
+    ],
+    [
+      "\t\t\t</label>\n\t\t\n\t\t\t</div>\n\t\t\t\t</div>\n\t\t</section>\n\t\t\t<section\n\t\t\tid=\"ys-ec-giveme-advanced\"",
+      "\t\t\t</label>\n\t\t\n\t\t\t\t\t<p class=\"description ysca-field__hint\">捐贈發票會送出 donationCode 與 state=1。</p>\n\t\t\t</div>\n\t\t\t\t</div>\n\t\t</section>\n\t\t\t<section\n\t\t\tid=\"ys-ec-giveme-advanced\""
+    ],
+    [
       "由 Giveme 電子發票後台提供。使用前要請 Giveme 把網站主機的 IP 加入白名單。",
       "由 Giveme 電子發票後台提供。"
     ],
@@ -33,7 +85,7 @@
       "當 invoice_data 提供非 TW/ROC 國別時使用。"
     ],
     [
-      "開啟時記錄每次送出和回應，關閉時只記錄錯誤。",
+      "平常不用開。查問題時再打開，關閉時只記錄錯誤。",
       "僅紀錄已遮蔽 sign/password 的 request 與 response 摘要。"
     ],
     [
@@ -125,7 +177,7 @@
       "get": {},
       "status": 200,
       "bad_crypto": true,
-      "notice": "已儲存的 API password 無法解密，請重新輸入後儲存。",
+      "notice": "已儲存的 API 密碼無法解密，請重新輸入後儲存。",
       "sha256": "6224861c14cc2fda157f90ce9e6ed9f51ee125c6114511898c940f444466e893",
       "html_bytes": 9886,
       "crlf": 0
