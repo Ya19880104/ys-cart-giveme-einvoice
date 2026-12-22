@@ -58,15 +58,19 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	}
 
 	public function is_enabled(): bool {
-		if ( ! YSGivemePlugin::is_enabled() ) {
-			return false;
-		}
+		return YSGivemePlugin::is_enabled() && [] === $this->missing_fields();
+	}
 
+	/**
+	 * 還沒有填好的必填欄位；密碼解不開也算。
+	 *
+	 * @return array<string,string> 欄位 => 設定頁上的名稱。
+	 */
+	public function missing_fields(): array {
 		$settings = $this->get_settings();
+		$required = array_column( array_filter( $this->get_settings_fields(), static fn ( array $field ): bool => $field['required'] ), 'label', 'key' );
 
-		return '' !== trim( (string) ( $settings['uncode'] ?? '' ) )
-			&& '' !== trim( (string) ( $settings['idno'] ?? '' ) )
-			&& '' !== trim( (string) ( $settings['password'] ?? '' ) );
+		return array_filter( $required, static fn ( string $key ): bool => '' === trim( (string) ( $settings[ $key ] ?? '' ) ), ARRAY_FILTER_USE_KEY );
 	}
 
 	/**

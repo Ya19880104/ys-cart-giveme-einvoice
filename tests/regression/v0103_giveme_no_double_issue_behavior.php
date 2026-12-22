@@ -11,6 +11,7 @@
  *   D  課稅別不只一種、沒有送出的：排程不重試，發票紀錄不會越積越多。
  *   E  Giveme 說失敗的，用中文寫原因和下一步，對不上的照 Giveme 的原文；IP 不在白名單、帳號密碼、簽章這三種
  *      是設定問題，排程不再送，店家改好後自己按才送。Giveme 的回覆裡有主機 IP（IPv4、IPv6）就寫出來，不是 IP 的不寫。
+ *      字軌用完、統一編號不正確也寫下一步，排程照舊重試。
  *
  * 不連資料庫、不上網：資料表、訂單、HTTP 是替身；發票管理器、發票列、排程、外掛的啟動檔和供應商都是真的。
  *
@@ -315,7 +316,30 @@ namespace {
 	$GLOBALS['giveme_replies'] = array_fill( 0, 9, $refuse( 'IP不在白名單!IP:203.0.113.10' ) );
 	$cron( 6 );
 	$check( 'E4 升級前留下的 IP 失敗紀錄：排程最多再送一次就停', [ 1, 0 ], [ $state( $db )[0], $state( $db )[2] ] );
-	foreach ( [ '字軌已用完', '會員載具帳號不存在', '手機條碼密碼錯誤', 'VIP 等級不符' ] as $message ) {
+	$again    = '再回到這張訂單按一次';
+	$by_hand  = '請跟顧客確認統一編號，到 Giveme 後台開立，再回訂單頁按「已在發票平台手動開立」。';
+	$numbers  = "字軌已用完，或這一期的字軌還沒有設定。請到 Giveme 後台補上字軌，{$again}開立。";
+	$uncode   = "統一編號不正確。請核對 Giveme 設定頁的統一編號，改好並儲存，{$again}開立。設定頁沒有錯、訂單開給公司的，{$by_hand}";
+	$explains = [
+		'字軌已用完'         => $numbers,
+		'本期字軌未設定'     => $numbers,
+		'發票號碼不足'       => $numbers,
+		'发票号码已用完'     => $numbers,
+		'無可用字軌'         => $numbers,
+		'統一編號錯誤'       => $uncode,
+		'統編不存在'         => $uncode,
+		'買方統一編號錯誤'   => "買方的統一編號不正確。{$by_hand}",
+		'買受人統編格式不符' => "買方的統一編號不正確。{$by_hand}",
+	];
+	foreach ( $explains as $message => $explained ) {
+		$db                        = $start();
+		$GLOBALS['giveme_replies'] = array_fill( 0, 9, $refuse( $message ) );
+		$expected                  = "Giveme 沒有接受這次開立：{$explained}";
+		$check( "E14 「{$message}」：寫原因和下一步", [ $expected, $expected ], [ $press()['error'], $db->invoices[1]['error_message'] ] );
+		$cron( 6 );
+		$check( "E15 「{$message}」：排程照舊重試 3 次後停", 4, $GLOBALS['giveme_requests'] );
+	}
+	foreach ( [ '會員載具帳號不存在', '手機條碼密碼錯誤', 'VIP 等級不符', '發票號碼重複', '手機號碼不足 10 碼', '字軌格式錯誤', '統編發票不能使用載具' ] as $message ) {
 		$db                        = $start();
 		$GLOBALS['giveme_replies'] = array_fill( 0, 9, $refuse( $message ) );
 		$check( "E5 「{$message}」對不上：照 Giveme 的原文", "Giveme 沒有接受這次開立：{$message}", $press()['error'] );
@@ -335,6 +359,11 @@ namespace {
 	$ip = '：網站主機的 IP（203.0.113.10）還沒有加入 Giveme 的白名單。請聯絡 Giveme 把這個 IP 加進去，再回到這張訂單按一次';
 	$check( 'E8 作廢和查詢被拒絕：寫原因和下一步', [ "Giveme 沒有接受這次作廢{$ip}作廢。", "Giveme 沒有接受這次查詢{$ip}查詢。" ],
 		[ $answer( 'void_invoice', $refuse( 'IP不在白名單!IP:203.0.113.10' ) ), $answer( 'query_invoice', $refuse( 'IP不在白名單!IP:203.0.113.10' ) ) ] );
+	$seller = '統一編號不正確。請到 Giveme 設定頁改好並儲存，再回到這張訂單按一次';
+	$check( 'E16 作廢和查詢只送店家自己的統一編號：請到設定頁改', [ "Giveme 沒有接受這次作廢：{$seller}作廢。", "Giveme 沒有接受這次查詢：{$seller}查詢。" ],
+		[ $answer( 'void_invoice', $refuse( '統一編號錯誤' ) ), $answer( 'query_invoice', $refuse( '統編不存在' ) ) ] );
+	$check( 'E17 作廢和查詢不用字軌：照 Giveme 的原文', [ 'Giveme 沒有接受這次作廢：字軌已用完', 'Giveme 沒有接受這次查詢：發票號碼不足' ],
+		[ $answer( 'void_invoice', $refuse( '字軌已用完' ) ), $answer( 'query_invoice', $refuse( '發票號碼不足' ) ) ] );
 	$void_unclear = '沒有收到 Giveme 的明確回覆，這張發票可能已經作廢。請到 Giveme 後台查，還沒作廢就直接在 Giveme 後台作廢。';
 	$check( 'E9 作廢沒有明確回覆：請店家先到 Giveme 後台查', array_fill( 0, 4, $void_unclear ),
 		[ $answer( 'void_invoice', new WP_Error( 'timed out' ) ), $answer( 'void_invoice', $reply( 'Bad Gateway', 502 ) ), $answer( 'void_invoice', $reply( '<html>' ) ), $answer( 'void_invoice', $reply( '{"msg":"processing"}' ) ) ] );

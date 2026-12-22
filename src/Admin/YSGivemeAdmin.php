@@ -325,9 +325,50 @@ final class YSGivemeAdmin {
 			: __( '目前請在訂單頁手動開立。', 'ys-cart-giveme-einvoice' );
 	}
 
-	/** 訂單頁：說明為什麼沒有自動開立，或為什麼沒有自動作廢。 */
+	/** 啟用開關下方的說明：必填還缺哪幾欄，以及這個版本的 YS CART 要不要手動開立。 */
+	public static function enable_hint(): string {
+		$missing = self::missing_fields();
+		if ( self::password_needs_reentry() ) {
+			// 密碼欄下方已經有紅字。
+			unset( $missing['password'] );
+		}
+
+		/* translators: %s: 欄位名稱，用頓號隔開。 */
+		return ( [] === $missing ? '' : sprintf( __( '還沒有填好：%s。填好並儲存後，訂單頁才會出現 Giveme。', 'ys-cart-giveme-einvoice' ), implode( '、', $missing ) ) )
+			. self::manual_issue_hint();
+	}
+
+	/**
+	 * 啟用了但還沒有填好的必填欄位；沒有啟用時是空的。
+	 *
+	 * @return array<string,string> 欄位 => 設定頁上的名稱。
+	 */
+	private static function missing_fields(): array {
+		return YSGivemePlugin::is_enabled() ? ( self::resolve_provider()?->missing_fields() ?? [] ) : [];
+	}
+
+	/** 訂單頁：必填沒有填好時，可以開立的供應商裡沒有 Giveme，說明缺哪幾欄。已經開立、或標記過在發票平台開立的訂單不寫。 */
+	private static function render_missing_note( object $order, int $order_id ): void {
+		$missing = self::missing_fields();
+		if ( [] === $missing
+			|| [] !== array_diff( array_column( YSInvoice::find_by_order( $order_id ), 'status' ), [ 'failed' ] )
+			|| ( class_exists( YSInvoiceManualIssueMark::class ) && YSInvoiceManualIssueMark::is_marked( $order ) ) ) {
+			return;
+		}
+
+		/* translators: %s: 欄位名稱，用頓號隔開。 */
+		$text = sprintf( __( 'Giveme 已啟用，但還沒有填好：%s。請到 Giveme 設定頁填好並儲存，這裡才會出現 Giveme。', 'ys-cart-giveme-einvoice' ), implode( '、', $missing ) );
+		YSAdminTextPartial::render( [ 'text' => $text, 'tag' => 'p', 'tone' => 'muted' ] );
+	}
+
+	/** 訂單頁：說明必填缺哪幾欄、為什麼沒有自動開立，或為什麼沒有自動作廢。 */
 	public static function render_order_note( $order, $order_id ): void {
-		if ( ! is_object( $order ) || ! YSGivemePlugin::supports_auto() ) {
+		if ( ! is_object( $order ) ) {
+			return;
+		}
+
+		self::render_missing_note( $order, (int) $order_id );
+		if ( ! YSGivemePlugin::supports_auto() ) {
 			return;
 		}
 

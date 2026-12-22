@@ -159,8 +159,8 @@ $render_field = static function ( array $field ) use ( $settings ): void {
 				<p class="description">
 					<?php esc_html_e( '啟用後，YS CART 會將電子發票開立、作廢與查詢交由 Giveme provider 處理。', 'ys-cart-giveme-einvoice' ); ?>
 				</p>
-<?php if ( '' !== $admin_class::manual_issue_hint() ) : ?>
-				<p class="description"><?php echo esc_html( $admin_class::manual_issue_hint() ); ?></p>
+<?php if ( '' !== $admin_class::enable_hint() ) : ?>
+				<p class="description"><?php echo esc_html( $admin_class::enable_hint() ); ?></p>
 <?php endif; ?>
 			</div>
 			<div>

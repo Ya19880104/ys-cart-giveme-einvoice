@@ -12,6 +12,7 @@
  *   G  課稅別不只一種：不送出，寫原因。
  *   H  YS CART 3.0.2 以前（或沒有自動介面）：不自動開立、不自動作廢；失敗原因寫進訂單紀錄，顧客的訂單頁只看到一句。
  *   K  升級前就取消或退款的訂單不自動作廢，訂單頁用灰字說明；升級後才取消、才退款的照常作廢。
+ *   L  供應商打開後，訂單頁馬上有 Giveme；必填沒有填好時沒有，灰字寫出缺哪幾欄。
  *
  * 不連資料庫、不上網：資料表和 HTTP 是替身；發票管理器、供應商名單、發票列、訂單、排程、連線圍欄、外掛的啟動檔和供應商都是真的。
  *
@@ -454,6 +455,31 @@ namespace {
 	$rejected = $reply( '{"success":"false","msg":"字軌已用完"}' );
 	$ip_text  = '：網站主機的 IP（203.0.113.10）還沒有加入 Giveme 的白名單。請聯絡 Giveme 把這個 IP 加進去，再回到這張訂單按一次';
 	$ip_reply = $reply( '{"msg":"IP不在白名單!IP:203.0.113.10","success":"false"}' );
+
+	// ── L：供應商打開後的訂單頁。必填沒有填好時，可以開立的名單裡沒有 Giveme，灰字寫出缺哪幾欄；填好儲存後，下一次打開就有。──
+	$listed   = static fn (): bool => isset( YSInvoiceRegistry::get_enabled()['giveme'] );
+	$unfilled = static fn ( string $fields ): string => "[muted]Giveme 已啟用，但還沒有填好：{$fields}。請到 Giveme 設定頁填好並儲存，這裡才會出現 Giveme。";
+	$start();
+	$account = get_option( 'ys_ec_giveme_settings' );
+	$check( 'L1 都填好了：名單裡有 Giveme，訂單頁沒有多出說明', [ true, '' ], [ $listed(), $note() ] );
+	$set_option( 'ys_ec_giveme_settings', [ 'uncode' => '12345678' ] );
+	$check( 'L2 帳號密碼沒有填：寫出缺帳號和密碼', [ false, $unfilled( '帳號 idno、API password' ) ], [ $listed(), $note() ] );
+	$set_option( 'ys_ec_giveme_settings', null );
+	$check( 'L3 從來沒有存過設定：三欄都寫', [ false, $unfilled( '統一編號 uncode、帳號 idno、API password' ) ], [ $listed(), $note() ] );
+	$check( 'L4 顧客的訂單頁看不到', [], $private() );
+	$set_option( 'ys_provider_ys_giveme_enabled', '0' );
+	$check( 'L5 沒有啟用 Giveme：不寫', [ false, '' ], [ $listed(), $note() ] );
+	$set_option( 'ys_ec_giveme_settings', $account );
+	$set_option( 'ys_provider_ys_giveme_enabled', '1' );
+	$check( 'L6 帳號密碼早就填好，只在供應商頁打開：下一次打開訂單頁就有 Giveme', [ true, false ], [ $listed(), str_contains( $note(), '還沒有填好' ) ] );
+	$press();
+	$set_option( 'ys_ec_giveme_settings', [] );
+	$check( 'L7 已經開立的訂單：不寫', [ [ 'issued' ], '' ], [ $column( 'status' ), $note() ] );
+	if ( class_exists( \YangSheep\Ecommerce\Invoice\YSInvoiceManualIssueMark::class ) ) {
+		$start( [ 'payment_detail' => json_encode( [ \YangSheep\Ecommerce\Invoice\YSInvoiceManualIssueMark::META_KEY => [ 'user_id' => 1, 'at' => '2026-12-22 12:20:00' ] ] ) ] );
+		$set_option( 'ys_ec_giveme_settings', [] );
+		$check( 'L8 標記過已在發票平台手動開立的訂單：不寫', '', $note() );
+	}
 
 	if ( ! $auto ) {
 		// ── H：YS CART 3.0.2 以前，或沒有自動介面 ──

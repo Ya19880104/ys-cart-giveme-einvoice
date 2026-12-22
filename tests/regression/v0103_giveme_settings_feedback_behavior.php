@@ -6,6 +6,7 @@
  *   - 存檔成功只有右下通知；沒有完整儲存是右下通知加上表單裡第一個欄位之前的一行紅字；頁首都沒有提示框。
  *   - 已儲存的密碼解不開：密碼欄下方紅字，不跳通知，其他後台頁也不放提示框。
  *   - 關閉 Giveme 並存檔後，在供應商頁跳「已儲存、已停用」。
+ *   - 啟用了但必填沒有填好：啟用開關下方的灰字寫出缺哪幾欄。
  * 沒有這兩個方法的 YS CART（3.0.0～3.0.2）照舊用提示框。
  *
  * 畫面用真的 YS CART 元件畫（tests/Support/unify-a11-render-probe.php）。
@@ -106,9 +107,9 @@ $child = static function ( array $args, string $core ) use ( $root ): array {
 
 $fixture = $root . '/tests/fixtures/unify-a11/legacy.json';
 $cases   = array_column( json_decode( (string) file_get_contents( $fixture ), true, 512, JSON_THROW_ON_ERROR )['cases'], null, 'id' );
-$render  = static function ( string $core, string $id, array $get, array $options = [] ) use ( $root, $fixture, $cases, $child ): DOMXPath {
+$render  = static function ( string $core, string $id, array $get, array $options = [], string $mode = 'kh' ) use ( $root, $fixture, $cases, $child ): DOMXPath {
 	$case = base64_encode( json_encode( [ 'get' => $get, 'options' => $options + (array) $cases[ $id ]['options'] ] + $cases[ $id ], JSON_THROW_ON_ERROR ) );
-	$html = $child( [ $root . '/tests/Support/unify-a11-render-probe.php', $root, 'kh', $case, $fixture ], $core )['html'];
+	$html = $child( [ $root . '/tests/Support/unify-a11-render-probe.php', $root, $mode, $case, $fixture ], $core )['html'];
 	return $GLOBALS['giveme_dom']( $html );
 };
 $GLOBALS['giveme_dom'] = static function ( string $html ): DOMXPath {
@@ -163,6 +164,20 @@ foreach ( [ '新核心' => $core, '舊核心' => $fallback ] as $name => $dir ) 
 		$hint_near_switch( $dir, [ 'mode' => 'auto', 'auto_void_on_cancel' => false ] ), $hint_near_switch( $dir, [ 'mode' => 'manual', 'auto_void_on_cancel' => false ] ),
 	] );
 }
+// 啟用了但必填沒有填好：開關下方的灰字寫出缺哪幾欄，名稱和欄位上的字相同。
+$setup_hint = static function ( string $core, array $filled, string $id = 'provider-empty', string $mode = 'kh', string $enabled = '1' ) use ( $render ): string {
+	$x    = $render( $core, $id, [], [ 'ys_provider_ys_giveme_enabled' => $enabled, 'ys_ec_giveme_settings' => $filled ], $mode );
+	$text = (string) $x->evaluate( 'string(' . ( 'kh' === $mode ? '//*[@id="ys-ec-giveme-enabled-hint"]' : '//form/section[1]//p[2]' ) . ')' );
+	return explode( '目前請在訂單頁手動開立', trim( $text ) )[0];
+};
+$setup_text = static fn ( string $fields ): string => "還沒有填好：{$fields}。填好並儲存後，訂單頁才會出現 Giveme。";
+$account    = [ 'uncode' => '12345678', 'idno' => 'demo', 'password' => 'demo-pass' ];
+foreach ( [ '新核心' => [ $core, 'kh' ], '舊核心' => [ $fallback, 'kh' ], '較舊的畫面' => [ $core, 'v3-legacy' ] ] as $name => [ $dir, $mode ] ) {
+	$check( "{$name}：啟用了但必填沒有填好，開關下方寫出缺哪幾欄；都填好、沒有啟用時不寫", [ $setup_text( '統一編號 uncode、帳號 idno、API password' ), $setup_text( '帳號 idno' ), '', '' ], [
+		$setup_hint( $dir, [], mode: $mode ), $setup_hint( $dir, [ 'idno' => ' ' ] + $account, mode: $mode ), $setup_hint( $dir, $account, mode: $mode ), $setup_hint( $dir, [], mode: $mode, enabled: '0' ),
+	] );
+}
+$check( '密碼解不開：密碼欄已經有紅字，開關下方不重複說', '', $setup_hint( $core, (array) $cases['decrypt-failed']['options']['ys_ec_giveme_settings'], 'decrypt-failed' ) );
 $check( '舊核心存檔成功：照舊提示框', [ 'boxes' => [ SAVED_TEXT ] ] + $none, $view( $render( $fallback, 'provider-configured', $saved ) ) );
 $check( '舊核心沒有完整儲存：照舊提示框', [ 'boxes' => [ FAILED_TEXT ] ] + $none, $view( $render( $fallback, 'provider-configured', $failed ) ) );
 $check( '舊核心密碼解不開：照舊提示框', [ 'boxes' => [ PASSWORD_TEXT ] ] + $none, $view( $render( $fallback, 'decrypt-failed', [] ) ) );
