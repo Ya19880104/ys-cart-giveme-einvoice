@@ -27,12 +27,15 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 	/** 從什麼時候開始自動開立（時間戳）；現在沒有自動開立時是 0。 */
 	public const OPTION_SINCE = 'ys_ec_giveme_auto_since';
 
-	/** 升級當下已經取消、退款或付款失敗，發票卻還是已開立的訂單：發票紀錄的 id => 訂單當時的狀態。 */
+	/** 升級當下已經取消、退款、付款失敗或移到垃圾桶，發票卻還是已開立的訂單：發票紀錄的 id => 訂單當時的狀態。 */
 	private const OPTION_CLOSED = 'ys_ec_giveme_closed_before';
 
 	public const PAID_BEFORE_START = '這張訂單在開始自動開立之前就付款，沒有自動開立；確認沒有開過發票後再按開立。';
 
 	private const ORDER_REOPENED = '處理自動作廢時，訂單已經恢復，發票沒有作廢。要作廢請按「作廢」。';
+
+	/** YS CART 垃圾桶裡的訂單狀態。 */
+	private const TRASH = 'trash';
 
 	/** @var array<string,mixed>|null 自動處理時，從 YS CART 指定的連線讀到的設定。 */
 	private ?array $effect_settings = null;
@@ -69,7 +72,7 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 		$closed  = get_option( self::OPTION_CLOSED, [] )[ (int) $invoice->id ] ?? '';
 		$skipped = self::closed_before_note( $closed );
 		$reason  = self::void_reason( (string) ( $invoice->error_message ?? '' ) );
-		if ( '' === $reason && $closed === ( $order->status ?? null ) ) {
+		if ( '' === $reason && self::closed_before( $closed, (string) ( $order->status ?? '' ) ) ) {
 			$reason = $skipped;
 		}
 
@@ -127,8 +130,10 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 				return [ 'dispatch_outcome' => self::DISPATCH_NOT_ATTEMPTED ];
 			}
 			$status = (string) $orders[0]->status;
-			$skip   = $status === ( $closed[ (int) $invoice->id ] ?? '' ) ? self::closed_before_note( $status ) : '';
-			if ( YSInvoiceManager::order_status_allows_invoice_issue( $status ) ) {
+			$before = $closed[ (int) $invoice->id ] ?? '';
+			$skip   = self::closed_before( $before, $status ) ? self::closed_before_note( $before ) : '';
+			// 移到垃圾桶不是恢復：訂單要先取消、退款、逾時或付款失敗，才能移進去。
+			if ( self::TRASH !== $status && YSInvoiceManager::order_status_allows_invoice_issue( $status ) ) {
 				$skip = self::ORDER_REOPENED;
 			}
 			if ( '' !== $skip ) {
@@ -195,21 +200,26 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 		return is_array( $rows ) && '' === (string) $db->last_error && YSCheckoutTransactionFence::session_matches( $db, $session_fence ) ? $rows : null;
 	}
 
-	/** 記下已經取消、退款或付款失敗，發票卻還是已開立的訂單。讀不到就先不記，下一個請求再試；記下以前，自動作廢不送出。 */
+	/** 記下已經取消、退款、付款失敗或移到垃圾桶，發票卻還是已開立的訂單。讀不到就先不記，下一個請求再試；記下以前，自動作廢不送出。 */
 	private static function remember_closed_orders(): void {
 		global $wpdb;
 		$invoices = YSInvoice::table();
 		$orders   = YSOrder::table();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL -- 表名由 YS CART 提供。
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT i.id, o.status FROM {$invoices} i INNER JOIN {$orders} o ON o.id = i.order_id WHERE i.provider = %s AND i.status = 'issued' AND o.status IN ('cancelled','refunded','failed')", self::ID ) );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT i.id, o.status FROM {$invoices} i INNER JOIN {$orders} o ON o.id = i.order_id WHERE i.provider = %s AND i.status = 'issued' AND o.status IN ('cancelled','refunded','failed','trash')", self::ID ) );
 		if ( is_array( $rows ) && '' === (string) $wpdb->last_error ) {
 			add_option( self::OPTION_CLOSED, array_column( $rows, 'status', 'id' ) );
 		}
 	}
 
+	/** 訂單還是升級當下記下的狀態；之後只是移到垃圾桶的，也算沒有變。 */
+	private static function closed_before( string $closed, string $status ): bool {
+		return '' !== $closed && in_array( $status, [ $closed, self::TRASH ], true );
+	}
+
 	/** 升級前就取消或退款，所以沒有自動作廢的說明。 */
 	private static function closed_before_note( string $status ): string {
-		return '' === $status ? '' : sprintf( '這張訂單在升級前就%s了，發票沒有自動作廢。要作廢請按「作廢」；已經在 Giveme 後台作廢的不用再按。', [ 'refunded' => '退款', 'failed' => '付款失敗' ][ $status ] ?? '取消' );
+		return '' === $status ? '' : sprintf( '這張訂單在升級前就%s了，發票沒有自動作廢。要作廢請按「作廢」；已經在 Giveme 後台作廢的不用再按。', [ 'refunded' => '退款', 'failed' => '付款失敗', self::TRASH => '移到垃圾桶' ][ $status ] ?? '取消' );
 	}
 
 	/** 作廢沒有成功時，YS CART 記在發票上的原因。 */

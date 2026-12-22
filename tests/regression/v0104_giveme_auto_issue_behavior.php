@@ -813,6 +813,15 @@ namespace {
 	$check( 'K22 作廢時讀不到訂單：這次不送，之後可以再試', [ [ 'dispatch_outcome' => 'not_attempted' ], [] ], [ $first, $sent() ] );
 	$set_status( 'timeout' );
 	$check( 'K23 訂單逾時：照常作廢', [ 'confirmed', [ 'cancelInvoice' ] ], [ $directly()['dispatch_outcome'], $sent() ] );
+	// 垃圾桶也是一種訂單狀態，要先取消、退款、逾時或付款失敗才能移進去，所以不是恢復處理。
+	$issued();
+	$check( 'K24 升級後取消，處理到時已經移到垃圾桶：照常作廢', [ [ 'void' => true ], [ 'cancelInvoice' ], [ 'voided' ], '' ], [ $event( 'processing', 'cancelled', 12, 'trash' ), $sent(), $column( 'status' ), $note() ] );
+	$closed_first( 'cancelled' );
+	$set_status( 'trash' );
+	$check( 'K25 升級前取消、升級後移到垃圾桶：還沒處理到那件事時，訂單頁就用灰字說明', '[muted]' . $closed_text, $note() );
+	$check( 'K26 升級前取消、升級後移到垃圾桶：不送，說明不變', [ [ 'void' => true ], [], [ 'issued' ], '[muted]' . $closed_text ], [ $event( 'processing', 'cancelled', 12, 'trash' ), $sent(), $column( 'status' ), $note() ] );
+	$closed_first( 'trash' );
+	$check( 'K27 升級前就移到垃圾桶：不送，說明寫移到垃圾桶', [ [ 'void' => true ], [], [ 'issued' ], '[muted]' . str_replace( '取消', '移到垃圾桶', $closed_text ) ], [ $event( 'processing', 'cancelled', 12, 'trash' ), $sent(), $column( 'status' ), $note() ] );
 
 	// ── G：課稅別不只一種 ──
 	$start( [], [ 501 => '1', 502 => '3' ] );
