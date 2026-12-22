@@ -106,8 +106,8 @@ $child = static function ( array $args, string $core ) use ( $root ): array {
 
 $fixture = $root . '/tests/fixtures/unify-a11/legacy.json';
 $cases   = array_column( json_decode( (string) file_get_contents( $fixture ), true, 512, JSON_THROW_ON_ERROR )['cases'], null, 'id' );
-$render  = static function ( string $core, string $id, array $get, array $options = [] ) use ( $root, $fixture, $cases, $child ): DOMXPath {
-	$case = base64_encode( json_encode( [ 'get' => $get, 'options' => $options + (array) $cases[ $id ]['options'] ] + $cases[ $id ], JSON_THROW_ON_ERROR ) );
+$render  = static function ( string $core, string $id, array $get ) use ( $root, $fixture, $cases, $child ): DOMXPath {
+	$case = base64_encode( json_encode( [ 'get' => $get ] + $cases[ $id ], JSON_THROW_ON_ERROR ) );
 	$html = $child( [ $root . '/tests/Support/unify-a11-render-probe.php', $root, 'kh', $case, $fixture ], $core )['html'];
 	return $GLOBALS['giveme_dom']( $html );
 };
@@ -152,13 +152,6 @@ foreach ( [ '0', '1', '2' ] as $tax ) {
 foreach ( [ '新核心' => $core, '舊核心' => $fallback ] as $name => $dir ) {
 	$row = $render( $dir, 'provider-configured', [] )->query( '//form//button[@type="submit" and contains(.,"儲存設定")]/parent::div[' . $has( 'd-flex' ) . ' and not(' . $has( 'flex-column' ) . ') and not(' . $has( 'vstack' ) . ')]' );
 	$check( "{$name}：儲存鈕放在水平列裡，不會被拉成整列寬", 1, $row->length );
-}
-$hint_near_switch = static fn ( string $core, array $invoice ): string => trim( (string) $render( $core, 'provider-configured', [], [ 'ys_ec_invoice_settings' => $invoice ] )->evaluate( 'string(//*[@id="ys-ec-giveme-enabled-hint"])' ) );
-$hint_expected    = [ '目前請在訂單頁手動開立；發票設定的「自動開立」與「取消訂單自動作廢」請先關閉。', '目前請在訂單頁手動開立。' ];
-foreach ( [ '新核心' => $core, '舊核心' => $fallback ] as $name => $dir ) {
-	$check( "{$name}：啟用開關下方的灰字，發票設定開著自動開立時請先關閉，都關閉時只請手動開立", $hint_expected, [
-		$hint_near_switch( $dir, [ 'mode' => 'auto', 'auto_void_on_cancel' => false ] ), $hint_near_switch( $dir, [ 'mode' => 'manual', 'auto_void_on_cancel' => false ] ),
-	] );
 }
 $check( '舊核心存檔成功：照舊提示框', [ 'boxes' => [ SAVED_TEXT ] ] + $none, $view( $render( $fallback, 'provider-configured', $saved ) ) );
 $check( '舊核心沒有完整儲存：照舊提示框', [ 'boxes' => [ FAILED_TEXT ] ] + $none, $view( $render( $fallback, 'provider-configured', $failed ) ) );

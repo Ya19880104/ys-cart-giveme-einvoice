@@ -22,8 +22,9 @@ This addon registers the `giveme` invoice provider through the YS CART provider 
 
 ## 使用前請先看
 
-- **目前請在訂單頁手動開立和作廢。** 本外掛還不支援 YS CART 的自動開立與自動作廢。請到 YS CART 的發票設定，把「開立模式」選成手動，並關閉「取消訂單自動作廢」。這兩項開著時，發票不會自動開立或作廢，同一張訂單的自動出貨與購物金也會停住。
-- **沒有收到 Giveme 明確回覆時，發票可能已經開立。** 這種情況不會自動再送。請先到 Giveme 後台查，確定沒有開立，再回訂單頁按一次開立。
+- **付款後自動開立、取消訂單自動作廢，照 YS CART 的發票設定。** 要自己開發票的店家，請把「開立模式」選成手動。
+- **升級到支援自動開立的版本之前就付款的訂單，不會自動開立。** 這些訂單可能已經在 Giveme 後台開過發票。訂單頁會有說明，確認沒有開過再按開立。
+- **沒有收到 Giveme 明確回覆時，發票可能已經開立或作廢。** 這種情況不會自動再送。開立請先到 Giveme 後台查，確定沒有開立，再回訂單頁按一次開立；作廢請照畫面說明到 Giveme 後台處理。
 - **一張發票只能有一種課稅別。** 同一張訂單有兩種以上課稅別時不會送出，發票紀錄會寫原因和處理方法。折扣沒有分攤到各商品的舊訂單，或總額帶小數的訂單，可能看不出商品的課稅別不同，這時整張照「預設課稅別」開立。
 - **零稅率發票沒有送出通關方式註記。** 開立前請先向 Giveme 確認要不要另外補登。
 - **海外訂單也照「預設課稅別」開立。** 目前 YS CART 沒有提供收件國家，「海外訂單課稅別」還用不到。
@@ -32,7 +33,7 @@ This addon registers the `giveme` invoice provider through the YS CART provider 
 
 | 項目 | YS CART 3.0.4 以上 | 較早的 YS CART |
 |---|---|---|
-| 商品頁設成零稅率或免稅的商品 | 照商品頁 | 照「預設課稅別」 |
+| 商品頁設成零稅率或免稅的商品 | 照商品頁 | 手動開立照「預設課稅別」；2.60 以上的自動開立照商品頁 |
 | 其他商品 | 照「預設課稅別」 | 照「預設課稅別」 |
 | 運費、手續費 | 照「預設課稅別」 | 照「預設課稅別」 |
 
@@ -50,6 +51,7 @@ This addon registers the `giveme` invoice provider through the YS CART provider 
 - B2C issue through Giveme `addB2C`.
 - B2B issue through Giveme `addB2B`.
 - Void through Giveme `cancelInvoice`.
+- Automatic issue after payment and automatic void on cancellation, following the YS CART invoice settings.
 - Query through Giveme `query`.
 - Carrier options: mobile barcode, citizen digital certificate, Giveme member carrier, and donation code.
 

@@ -10,7 +10,9 @@ namespace YangSheep\GivemeEInvoice;
 defined( 'ABSPATH' ) || exit;
 
 use YangSheep\Ecommerce\Core\Provider\YSProviderLifecycleState;
+use YangSheep\Ecommerce\Invoice\YSInvoiceExactEffectProviderInterface;
 use YangSheep\GivemeEInvoice\Admin\YSGivemeAdmin;
+use YangSheep\GivemeEInvoice\Providers\YSGivemeAutoInvoiceProvider;
 use YangSheep\GivemeEInvoice\Providers\YSGivemeInvoiceProvider;
 
 final class YSGivemePlugin {
@@ -29,13 +31,14 @@ final class YSGivemePlugin {
 		add_action( 'init', [ $this, 'load_textdomain' ], 0 );
 		add_filter( 'ys_ec_provider_manifests', [ $this, 'register_manifest' ], 10, 1 );
 		add_action( 'ys_ec_register_invoice_providers', [ $this, 'register_provider' ] );
-		add_action( 'ys_ec_invoice_failed', [ YSGivemeInvoiceProvider::class, 'stop_auto_retry' ], 10, 3 );
+		add_action( 'ys_ec_invoice_failed', [ YSGivemeInvoiceProvider::class, 'settle_failed_invoice' ], 10, 3 );
 		add_filter( 'ys_ec_invoice_provider_settings_url', [ $this, 'filter_invoice_provider_settings_url' ], 10, 3 );
 
 		if ( class_exists( YSGivemeAdmin::class ) ) {
 			add_filter( 'ys_ec_admin_kh_addon_routes', [ YSGivemeAdmin::class, 'khamba_routes' ] );
 			YSGivemeAdmin::register_admin_post_handlers();
 			add_action( 'admin_notices', [ $this, 'maybe_render_password_notice' ] );
+			add_action( 'ys_ec_admin_order_detail_main_after_amounts', [ YSGivemeAdmin::class, 'render_order_note' ], 10, 2 );
 		}
 	}
 
@@ -79,7 +82,14 @@ final class YSGivemePlugin {
 			return;
 		}
 
-		\YangSheep\Ecommerce\Invoice\YSInvoiceRegistry::register( new YSGivemeInvoiceProvider() );
+		// YS CART 只替實作這個介面的供應商自動開立、自動作廢；沒有這個介面的版本沿用原本的供應商。
+		if ( ! interface_exists( YSInvoiceExactEffectProviderInterface::class ) ) {
+			\YangSheep\Ecommerce\Invoice\YSInvoiceRegistry::register( new YSGivemeInvoiceProvider() );
+			return;
+		}
+
+		YSGivemeAutoInvoiceProvider::remember_start();
+		\YangSheep\Ecommerce\Invoice\YSInvoiceRegistry::register( new YSGivemeAutoInvoiceProvider() );
 	}
 
 	public function filter_invoice_provider_settings_url( string $url, string $provider_id, object $provider ): string {

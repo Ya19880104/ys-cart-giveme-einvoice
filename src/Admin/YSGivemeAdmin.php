@@ -10,13 +10,17 @@ namespace YangSheep\GivemeEInvoice\Admin;
 defined( 'ABSPATH' ) || exit;
 
 use YangSheep\Ecommerce\Admin\Partials\YSAdminNoticePartial;
+use YangSheep\Ecommerce\Admin\Partials\YSAdminTextPartial;
 use YangSheep\Ecommerce\Admin\YSAdminApp;
 use YangSheep\Ecommerce\Admin\YSAdminAssets;
 use YangSheep\Ecommerce\Admin\YSProviderAdmin;
 use YangSheep\Ecommerce\Core\Provider\YSProviderLifecycleState;
-use YangSheep\Ecommerce\Invoice\YSInvoiceExactEffectProviderInterface;
 use YangSheep\Ecommerce\Invoice\YSInvoiceManager;
+use YangSheep\Ecommerce\Invoice\YSInvoiceManualIssueMark;
+use YangSheep\Ecommerce\Invoice\YSInvoiceRegistry;
+use YangSheep\Ecommerce\Models\YSInvoice;
 use YangSheep\Ecommerce\Utils\YSCrypto;
+use YangSheep\GivemeEInvoice\Providers\YSGivemeAutoInvoiceProvider;
 use YangSheep\GivemeEInvoice\Providers\YSGivemeInvoiceProvider;
 use YangSheep\GivemeEInvoice\YSGivemePlugin;
 
@@ -303,23 +307,30 @@ final class YSGivemeAdmin {
 		return '' !== $raw && self::looks_encrypted( $raw ) && '' === self::decrypt_password( $raw );
 	}
 
-	/**
-	 * 還不能自動開立、自動作廢時的說明；能自動處理時回空字串。
-	 *
-	 * 有 YSInvoiceExactEffectProviderInterface 的 YS CART，只替實作它的供應商自動處理。發票設定開著其中一項時請店家先關閉，
-	 * 不代替店家改設定。
-	 */
-	public static function manual_issue_hint(): string {
-		if ( ! interface_exists( YSInvoiceExactEffectProviderInterface::class )
-			|| is_subclass_of( YSGivemeInvoiceProvider::class, YSInvoiceExactEffectProviderInterface::class ) ) {
-			return '';
+	/** 訂單頁：開始自動開立之前就付款、還沒有發票的訂單，說明為什麼沒有自動開立。 */
+	public static function render_order_note( $order, $order_id ): void {
+		if ( ! is_object( $order )
+			|| ! YSInvoiceRegistry::get_active_for_order( (int) $order_id ) instanceof YSGivemeAutoInvoiceProvider
+			|| 'auto' !== ( YSInvoiceManager::get_settings()['mode'] ?? '' )
+			|| ! in_array( $order->status ?? '', [ 'processing', 'awaiting_ship', 'shipped', 'completed' ], true )
+			|| (float) ( $order->total ?? 0 ) <= 0
+			|| 'TWD' !== strtoupper( ( $order->currency ?? '' ) ?: 'TWD' )
+			|| ! YSGivemeAutoInvoiceProvider::paid_before_start( $order, (int) get_option( YSGivemeAutoInvoiceProvider::OPTION_SINCE ) )
+			|| ( class_exists( YSInvoiceManualIssueMark::class ) && YSInvoiceManualIssueMark::is_marked( $order ) ) ) {
+			return;
 		}
 
-		$invoice = YSInvoiceManager::get_settings();
+		foreach ( YSInvoice::find_by_order( (int) $order_id ) as $invoice ) {
+			if ( 'failed' !== $invoice->status ) {
+				return;
+			}
+		}
 
-		return 'auto' === ( $invoice['mode'] ?? '' ) || ! empty( $invoice['auto_void_on_cancel'] )
-			? __( '目前請在訂單頁手動開立；發票設定的「自動開立」與「取消訂單自動作廢」請先關閉。', 'ys-cart-giveme-einvoice' )
-			: __( '目前請在訂單頁手動開立。', 'ys-cart-giveme-einvoice' );
+		if ( class_exists( YSAdminTextPartial::class ) ) {
+			YSAdminTextPartial::render( [ 'text' => YSGivemeAutoInvoiceProvider::PAID_BEFORE_START, 'tag' => 'p', 'tone' => 'muted' ] );
+			return;
+		}
+		echo '<p class="description">' . esc_html( YSGivemeAutoInvoiceProvider::PAID_BEFORE_START ) . '</p>';
 	}
 
 	/** 已儲存的密碼解不開時的說明；沒有問題回空字串。 */

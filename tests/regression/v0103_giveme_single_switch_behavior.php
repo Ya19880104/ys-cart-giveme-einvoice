@@ -93,6 +93,7 @@ namespace {
 	}
 	function get_option( string $key, mixed $default = false ): mixed { return $GLOBALS['giveme_options'][ $key ] ?? $default; }
 	function update_option( string $key, mixed $value, mixed $autoload = null ): bool { $GLOBALS['giveme_options'][ $key ] = $value; return true; }
+	function add_option( string $key, mixed $value ): bool { $GLOBALS['giveme_options'][ $key ] ??= $value; return true; }
 	function is_admin(): bool { return true; }
 	function current_user_can( string $cap ): bool { return true; }
 	function check_admin_referer( string $action ): bool { return true; }
@@ -126,6 +127,7 @@ namespace {
 	require_once $core . '/src/Core/Provider/YSProviderLifecycleState.php';
 	require_once $core . '/src/Core/Provider/YSProviderLifecycleRegistry.php';
 	require_once $core . '/src/Invoice/YSInvoiceProviderInterface.php';
+	require_once $core . '/src/Invoice/YSInvoiceExactEffectProviderInterface.php';
 	require_once $core . '/src/Invoice/YSInvoiceRegistry.php';
 	require_once $core . '/src/Admin/YSProviderAdmin.php';
 	require_once YS_GIVEME_EINVOICE_DIR . 'src/autoload.php';

@@ -23,7 +23,12 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 
 	public const OPTION_SETTINGS = 'ys_ec_giveme_settings';
 
-	private const UNCLEAR_RESULT = '沒有收到 Giveme 的明確回覆，這張發票可能已經開立。請先到 Giveme 後台查：已經開立，回訂單頁按「已在發票平台手動開立」；沒有開立，再按一次開立。';
+	protected const UNCLEAR_RESULT = '沒有收到 Giveme 的明確回覆，這張發票可能已經開立。請先到 Giveme 後台查：已經開立，回訂單頁按「已在發票平台手動開立」；沒有開立，再按一次開立。';
+
+	protected const UNCLEAR_VOID = '沒有收到 Giveme 的明確回覆，這張發票可能已經作廢。請先到 Giveme 後台查，還沒作廢再按一次作廢。';
+
+	/** 自動開立決定不送出時，寫在回應內容的記號。 */
+	protected const NOT_SENT = [ 'giveme' => 'not_sent' ];
 
 	private const TAX_TYPE_TAXABLE = '0';
 	private const TAX_TYPE_ZERO    = '1';
@@ -186,6 +191,20 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	 * @return array{success:bool,invoice_number:string,random_code:string,raw:array,error:?string}
 	 */
 	public function issue_invoice( array $invoice_data ): array {
+		if ( wp_doing_cron() && self::may_be_issued( YSInvoice::find_by_order( (int) ( $invoice_data['order_id'] ?? 0 ) ) ) ) {
+			return [ 'success' => false, 'invoice_number' => '', 'random_code' => '', 'raw' => [], 'error' => self::UNCLEAR_RESULT ];
+		}
+
+		return $this->send_issue( $invoice_data );
+	}
+
+	/**
+	 * 手動和自動開立共用：組內容、送出、判斷結果。
+	 *
+	 * @param array<string,mixed> $invoice_data
+	 * @return array{success:bool,invoice_number:string,random_code:string,raw:array,error:?string}
+	 */
+	protected function send_issue( array $invoice_data ): array {
 		$client = $this->build_client();
 		if ( null === $client ) {
 			return [
@@ -220,10 +239,6 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 			];
 		}
 
-		if ( wp_doing_cron() && $this->may_be_issued( (int) ( $invoice_data['order_id'] ?? 0 ) ) ) {
-			return [ 'success' => false, 'invoice_number' => '', 'random_code' => '', 'raw' => [], 'error' => self::UNCLEAR_RESULT ];
-		}
-
 		$response = $this->is_b2b( $invoice_data )
 			? $client->issue_b2b( $payload )
 			: $client->issue_b2c( $payload );
@@ -232,12 +247,14 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	}
 
 	/**
-	 * 這張訂單上一次送出是不是中斷，或沒有收到明確結果。Giveme 認不出重複的請求，這種不能由排程自動再送。
+	 * 這張訂單之前送出時是不是中斷，或沒有收到明確結果。Giveme 認不出重複的請求，這種不能自動再送。
+	 *
+	 * @param array<int,object> $invoices 這張訂單的發票紀錄。
 	 */
-	private function may_be_issued( int $order_id ): bool {
-		foreach ( YSInvoice::find_by_order( $order_id ) as $invoice ) {
+	protected static function may_be_issued( array $invoices ): bool {
+		foreach ( $invoices as $invoice ) {
 			$error = (string) ( $invoice->error_message ?? '' );
-			if ( self::ID === $invoice->provider && ( self::UNCLEAR_RESULT === $error || 1 === preg_match( '/^(?:pending_timeout|Giveme API (?:network|parse)_error)/', $error ) ) ) {
+			if ( self::ID === $invoice->provider && ( str_contains( $error, self::UNCLEAR_RESULT ) || 1 === preg_match( '/^(?:pending_timeout|Giveme API (?:network|parse)_error)/', $error ) ) ) {
 				return true;
 			}
 		}
@@ -246,15 +263,35 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	}
 
 	/**
+	 * 整理沒有開成的發票紀錄。
+	 *
 	 * YS CART 每小時會重試失敗的發票。只留 Giveme 明確說失敗的給它重試；其他的把重試次數記滿，由店家處理。
 	 */
-	public static function stop_auto_retry( $order_id, $invoice_id, $invoice ): void {
+	public static function settle_failed_invoice( $order_id, $invoice_id, $invoice ): void {
 		$invoice = (array) $invoice;
 		// raw_response 是空字串的，是 YS CART 還沒呼叫本外掛就停下的，照舊重試。
 		$raw = (string) ( $invoice['raw_response'] ?? '' );
-		if ( self::ID === ( $invoice['provider'] ?? '' ) && '' !== $raw && ! YSGivemeApiResponse::from_json( $raw )->is_conclusive() ) {
-			YSInvoice::update( (int) $invoice_id, [ 'retry_count' => 99 ] );
+		if ( self::ID !== ( $invoice['provider'] ?? '' ) || '' === $raw ) {
+			return;
 		}
+
+		if ( self::NOT_SENT === json_decode( $raw, true ) ) {
+			// 沒有送出，不是開立失敗。移除這一筆，訂單維持「還沒有發票」，後台和顧客都不會看到失敗。
+			global $wpdb;
+			$wpdb->delete( YSInvoice::table(), [ 'id' => (int) $invoice_id, 'status' => 'failed' ] );
+			return;
+		}
+
+		if ( YSGivemeApiResponse::from_json( $raw )->is_conclusive() ) {
+			return;
+		}
+
+		$patch = [ 'retry_count' => 99 ];
+		if ( str_contains( (string) ( $invoice['error_message'] ?? '' ), self::UNCLEAR_RESULT ) ) {
+			// 自動開立的紀錄前面多了 YS CART 的記號，畫面會說成「供應商拒絕開立」，這裡只留說明。
+			$patch['error_message'] = self::UNCLEAR_RESULT;
+		}
+		YSInvoice::update( (int) $invoice_id, $patch );
 	}
 
 	/**
@@ -291,7 +328,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 		return [
 			'success' => false,
 			'raw'     => $response->to_array(),
-			'error'   => YSGivemeErrorCodes::translate( $response->status(), $response->message() ),
+			'error'   => $response->has_result() ? YSGivemeErrorCodes::translate( $response->status(), $response->message() ) : self::UNCLEAR_VOID,
 		];
 	}
 
@@ -359,7 +396,15 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 	 * @return array<string,mixed>
 	 */
 	public function get_settings(): array {
-		$stored = get_option( self::OPTION_SETTINGS, [] );
+		return $this->prepare_settings( get_option( self::OPTION_SETTINGS, [] ) );
+	}
+
+	/**
+	 * 補上預設值、解開密碼。
+	 *
+	 * @return array<string,mixed>
+	 */
+	protected function prepare_settings( mixed $stored ): array {
 		if ( ! is_array( $stored ) ) {
 			$stored = [];
 		}
