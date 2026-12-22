@@ -127,7 +127,7 @@ namespace {
 					$both = [ $join[2] => $row, $join[4] => self::$tables[ $join[3] ][ $row['order_id'] ] ];
 					preg_match_all( '/(\w+)\.(\w+) (?:= |IN \()((?:' . self::VALUE . ")(?:, ?'[^']*')*)/", $join[5], $wants, PREG_SET_ORDER );
 					if ( [] === array_filter( $wants, static fn ( array $want ): bool => ! str_contains( $want[3], "'" . $both[ $want[1] ][ $want[2] ] . "'" ) ) ) {
-						$found[] = (object) [ 'order_id' => (string) $row['order_id'], 'status' => $both[ $join[4] ]['status'] ];
+						$found[] = (object) [ 'id' => (string) $row['id'], 'order_id' => (string) $row['order_id'], 'status' => $both[ $join[4] ]['status'] ];
 					}
 				}
 				return $found;
@@ -368,10 +368,11 @@ namespace {
 		( new ReflectionProperty( YSOrder::class, 'cache_by_id' ) )->setValue( null, [] );
 	};
 	// 訂單換狀態時，YS CART 的事件先決定要做什麼，再交給供應商做；做不成（false）會重送，這裡最多 12 次。回傳每件事做成了沒有。
+	// $now：排了一陣子才處理到時，訂單現在的狀態。
 	$last  = [];
-	$event = static function ( string $old, string $new, int $tries = 12 ) use ( $fence, $set_status, &$last ): array|string|null {
+	$event = static function ( string $old, string $new, int $tries = 12, ?string $now = null ) use ( $fence, $set_status, &$last ): array|string|null {
 		static $number = 0;
-		$set_status( $new );
+		$set_status( $now ?? $new );
 		$db      = $GLOBALS['wpdb'];
 		$failure = null;
 		$intents = YSInvoiceManager::discover_order_status_invoice_intents_exact( (object) [ 'event_id' => '78:' . ++$number, 'order_id' => 78, 'old_status' => $old, 'new_status' => $new ], $db, $fence( $db ), $failure );
@@ -745,7 +746,7 @@ namespace {
 	};
 	$closed_first( 'cancelled' );
 	$kept = json_decode( $column( 'raw_response' )[0], true );
-	$check( 'K1 升級時記下已取消、發票還是已開立的訂單', [ 78 => 'cancelled' ], $closed() );
+	$check( 'K1 升級時記下訂單已取消、還是已開立的發票', [ $column( 'id' )[0] => 'cancelled' ], $closed() );
 	$check( 'K2 還沒處理到那件事時，訂單頁就用灰字說明', '[muted]' . $closed_text, $note() );
 	$check( 'K3 升級前取消：不送、這件事收掉、維持已開立、開立時的回應還在', [ [ 'void' => true ], [], [ 'issued' ], $kept ], [ $event( 'processing', 'cancelled' ), $sent(), $column( 'status' ), json_decode( $column( 'raw_response' )[0], true ) ] );
 	$check( 'K4 升級前取消：重送也不送，訂單頁用灰字說明，顧客看不到', [ true, [], '[muted]' . $closed_text, [] ], [ $again(), $sent(), $note(), $private() ] );
@@ -776,7 +777,7 @@ namespace {
 	$check( 'K12 升級時讀不到發票紀錄：先不記，這次也不送作廢', [ false, [ 'dispatch_outcome' => 'not_attempted' ], [] ], [ $closed(), YSInvoiceRegistry::get( 'giveme' )->void_invoice_effect_exact( 'AB12345678', '訂單狀態變更為 cancelled', $db, $fence( $db ) ), $sent() ] );
 	YSInvoiceRegistry::reset();
 	YSInvoiceRegistry::init();
-	$check( 'K13 下一次讀得到就補記', [ 78 => 'cancelled' ], $closed() );
+	$check( 'K13 下一次讀得到就補記', [ $column( 'id' )[0] => 'cancelled' ], $closed() );
 	$closed_first( 'cancelled' );
 	$set_option( 'ys_ec_invoice_settings', $mode( 'manual' ) );
 	$check( 'K14 開立模式是手動：一樣不送、用灰字說明', [ [ 'void' => true ], [], '[muted]' . $closed_text ], [ $event( 'processing', 'cancelled' ), $sent(), $note() ] );
@@ -786,6 +787,32 @@ namespace {
 	$closed_first( 'cancelled' );
 	wpdb::$tables['wp_ys_ec_invoices'][ array_key_first( wpdb::$tables['wp_ys_ec_invoices'] ) ]['provider'] = 'other';
 	$check( 'K16 發票是別家開的：沒有說明', '', $note() );
+	// 升級前取消、升級前又恢復處理，取消那件事升級後才處理到。
+	$closed_first( 'processing' );
+	$kept = json_decode( $column( 'raw_response' )[0], true );
+	$check( 'K17 處理到取消時訂單已經恢復：不送、這件事收掉、維持已開立、開立時的回應還在', [ [ 'void' => true ], [], [ 'issued' ], $kept ], [ $event( 'processing', 'cancelled', 12, 'processing' ), $sent(), $column( 'status' ), json_decode( $column( 'raw_response' )[0], true ) ] );
+	$check( 'K18 處理到取消時訂單已經恢復：訂單頁用灰字說明，顧客看不到', [ '[muted]處理自動作廢時，訂單已經恢復，發票沒有作廢。要作廢請按「作廢」。', [] ], [ $note(), $private() ] );
+	$check( 'K19 恢復以後又取消：照常作廢', [ [ 'void' => true ], [ 'cancelInvoice' ], [ 'voided' ], '' ], [ $event( 'processing', 'cancelled' ), $sent(), $column( 'status' ), $note() ] );
+	$closed_first( 'refunded' );
+	$check( 'K20 升級前取消再退款，兩件事升級後才處理到：都不送，說明寫退款', [ [ 'void' => true ], [ 'void' => true ], [], [ 'issued' ], '[muted]' . str_replace( '取消', '退款', $closed_text ) ], [ $event( 'processing', 'cancelled', 12, 'refunded' ), $event( 'cancelled', 'refunded' ), $sent(), $column( 'status' ), $note() ] );
+	$closed_first( 'cancelled' );
+	$press_off();
+	wpdb::$tables['wp_ys_ec_invoices'][ array_key_first( wpdb::$tables['wp_ys_ec_invoices'] ) ]['invoice_number'] = 'AB00000001'; // 假回應每次都給同一個號碼，舊的那張換掉。
+	$set_status( 'pending' );
+	$event( 'pending', 'processing' );
+	$GLOBALS['giveme_sent'] = [];
+	$check( 'K21 升級前取消並作廢、重新付款開了新的一張，升級後再取消：新的那張照常作廢', [ [ 'void' => true ], [ 'cancelInvoice' ], [ 'voided', 'voided' ], '' ], [ $event( 'processing', 'cancelled' ), $sent(), $column( 'status' ), $note() ] );
+	$issued();
+	$set_status( 'cancelled' );
+	YSInvoiceRegistry::get( 'giveme' ); // 供應商已經載入。
+	$db                 = $GLOBALS['wpdb'];
+	$directly           = static fn (): array => YSInvoiceRegistry::get( 'giveme' )->void_invoice_effect_exact( 'AB12345678', '開立時訂單已取消或退款，自動作廢', $db, $fence( $db ) );
+	wpdb::$broken_table = 'wp_ys_ec_orders';
+	$first              = $directly();
+	wpdb::$broken_table = '';
+	$check( 'K22 作廢時讀不到訂單：這次不送，之後可以再試', [ [ 'dispatch_outcome' => 'not_attempted' ], [] ], [ $first, $sent() ] );
+	$set_status( 'timeout' );
+	$check( 'K23 訂單逾時：照常作廢', [ 'confirmed', [ 'cancelInvoice' ] ], [ $directly()['dispatch_outcome'], $sent() ] );
 
 	// ── G：課稅別不只一種 ──
 	$start( [], [ 501 => '1', 502 => '3' ] );

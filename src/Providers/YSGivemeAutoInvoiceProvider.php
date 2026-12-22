@@ -11,6 +11,7 @@ defined( 'ABSPATH' ) || exit;
 
 use YangSheep\Ecommerce\Invoice\YSInvoiceErrorDisplay;
 use YangSheep\Ecommerce\Invoice\YSInvoiceExactEffectProviderInterface;
+use YangSheep\Ecommerce\Invoice\YSInvoiceManager;
 use YangSheep\Ecommerce\Models\YSInvoice;
 use YangSheep\Ecommerce\Models\YSOrder;
 use YangSheep\Ecommerce\Services\Checkout\YSCheckoutTransactionFence;
@@ -26,10 +27,12 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 	/** 從什麼時候開始自動開立（時間戳）；現在沒有自動開立時是 0。 */
 	public const OPTION_SINCE = 'ys_ec_giveme_auto_since';
 
-	/** 升級當下已經取消、退款或付款失敗，發票卻還是已開立的訂單：訂單編號 => 當時的狀態。 */
+	/** 升級當下已經取消、退款或付款失敗，發票卻還是已開立的訂單：發票紀錄的 id => 訂單當時的狀態。 */
 	private const OPTION_CLOSED = 'ys_ec_giveme_closed_before';
 
 	public const PAID_BEFORE_START = '這張訂單在開始自動開立之前就付款，沒有自動開立；確認沒有開過發票後再按開立。';
+
+	private const ORDER_REOPENED = '處理自動作廢時，訂單已經恢復，發票沒有作廢。要作廢請按「作廢」。';
 
 	/** @var array<string,mixed>|null 自動處理時，從 YS CART 指定的連線讀到的設定。 */
 	private ?array $effect_settings = null;
@@ -63,14 +66,14 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 	 * @return array{0:string,1:string} 說明和樣式；沒有要說明的，說明是空字串。
 	 */
 	public static function void_note( object $order, object $invoice ): array {
-		$closed  = get_option( self::OPTION_CLOSED, [] )[ (int) $invoice->order_id ] ?? '';
+		$closed  = get_option( self::OPTION_CLOSED, [] )[ (int) $invoice->id ] ?? '';
 		$skipped = self::closed_before_note( $closed );
 		$reason  = self::void_reason( (string) ( $invoice->error_message ?? '' ) );
 		if ( '' === $reason && $closed === ( $order->status ?? null ) ) {
 			$reason = $skipped;
 		}
 
-		return [ $reason, $reason === $skipped ? 'muted' : 'danger' ];
+		return [ $reason, in_array( $reason, [ $skipped, self::ORDER_REOPENED ], true ) ? 'muted' : 'danger' ];
 	}
 
 	/**
@@ -112,13 +115,25 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 			return [ 'dispatch_outcome' => self::DISPATCH_NOT_ATTEMPTED ];
 		}
 
-		// 升級前就取消或退款的訂單，店家可能已經自己處理過這張發票。升級後狀態又變了（取消後才退款）的照常作廢。
+		// 這件事可能排了很久才處理到，所以看訂單現在的狀態：已經恢復的不作廢。
+		// 升級前就取消或退款的，店家可能已經自己處理過這張發票，也不作廢；升級後狀態又變了（取消後才退款）的照常作廢。
 		$closed = (array) @unserialize( (string) $closed[0]->option_value, [ 'allowed_classes' => false ] );
 		foreach ( $invoices as $invoice ) {
-			$status = $closed[ (int) $invoice->order_id ] ?? '';
-			if ( self::ID === $invoice->provider && '' !== $status && str_ends_with( $reason, " {$status}" ) ) {
+			if ( self::ID !== $invoice->provider ) {
+				continue;
+			}
+			$orders = self::read( $db, $session_fence, $session_fence['domain_tables']['orders'], 'id', (int) $invoice->order_id );
+			if ( null === $orders || [] === $orders ) {
+				return [ 'dispatch_outcome' => self::DISPATCH_NOT_ATTEMPTED ];
+			}
+			$status = (string) $orders[0]->status;
+			$skip   = $status === ( $closed[ (int) $invoice->id ] ?? '' ) ? self::closed_before_note( $status ) : '';
+			if ( YSInvoiceManager::order_status_allows_invoice_issue( $status ) ) {
+				$skip = self::ORDER_REOPENED;
+			}
+			if ( '' !== $skip ) {
 				// 回「失敗」YS CART 才會收掉這件事，店家也能再按作廢；開立時的回應原樣帶回去。
-				return self::confirmed( [ 'success' => false, 'raw' => (array) json_decode( (string) $invoice->raw_response, true ), 'error' => self::closed_before_note( $status ) ] );
+				return self::confirmed( [ 'success' => false, 'raw' => (array) json_decode( (string) $invoice->raw_response, true ), 'error' => $skip ] );
 			}
 		}
 
@@ -186,9 +201,9 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 		$invoices = YSInvoice::table();
 		$orders   = YSOrder::table();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL -- 表名由 YS CART 提供。
-		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT i.order_id, o.status FROM {$invoices} i INNER JOIN {$orders} o ON o.id = i.order_id WHERE i.provider = %s AND i.status = 'issued' AND o.status IN ('cancelled','refunded','failed')", self::ID ) );
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT i.id, o.status FROM {$invoices} i INNER JOIN {$orders} o ON o.id = i.order_id WHERE i.provider = %s AND i.status = 'issued' AND o.status IN ('cancelled','refunded','failed')", self::ID ) );
 		if ( is_array( $rows ) && '' === (string) $wpdb->last_error ) {
-			add_option( self::OPTION_CLOSED, array_column( $rows, 'status', 'order_id' ) );
+			add_option( self::OPTION_CLOSED, array_column( $rows, 'status', 'id' ) );
 		}
 	}
 
