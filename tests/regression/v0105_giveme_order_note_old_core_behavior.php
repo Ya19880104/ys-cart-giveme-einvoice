@@ -71,6 +71,13 @@ namespace {
 	}
 	function get_option( string $key, mixed $default = false ): mixed { return $GLOBALS['giveme_options'][ $key ] ?? $default; }
 	function update_option( string $key, mixed $value, mixed $autoload = null ): bool { $GLOBALS['giveme_options'][ $key ] = $value; return true; }
+	function add_option( string $key, mixed $value = '', string $deprecated = '', mixed $autoload = null ): bool {
+		if ( array_key_exists( $key, $GLOBALS['giveme_options'] ) ) {
+			return false;
+		}
+		$GLOBALS['giveme_options'][ $key ] = $value;
+		return true;
+	}
 	function is_admin(): bool { return true; }
 	function current_user_can( string $cap ): bool { return true; }
 	function wp_json_encode( mixed $value, int $flags = 0 ): string|false { return json_encode( $value, $flags ); }
