@@ -83,7 +83,7 @@ Form::render( [
 	'attrs' => [ 'aria-label' => esc_html__( 'Giveme 電子發票', 'ys-cart-giveme-einvoice' ) ],
 	'body' => static function () use ( $enabled, $groups, $field_map, $render_field, $save_error ): void {
 		wp_nonce_field( YSGivemeAdmin::NONCE_ACTION );
-		Card::open( [ 'title' => esc_html__( 'Giveme 電子發票', 'ys-cart-giveme-einvoice' ), 'description' => esc_html__( '啟用後，YS CART 會將電子發票開立、作廢與查詢交由 Giveme provider 處理。', 'ys-cart-giveme-einvoice' ) ] );
+		Card::open( [ 'title' => esc_html__( 'Giveme 電子發票', 'ys-cart-giveme-einvoice' ), 'description' => esc_html__( '啟用後，YS CART 的電子發票開立、作廢與查詢都交給 Giveme。', 'ys-cart-giveme-einvoice' ) ] );
 		if ( '' !== $save_error ) {
 			Notice::line( [ 'tone' => 'danger', 'text' => $save_error ] );
 		}

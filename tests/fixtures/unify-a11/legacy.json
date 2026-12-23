@@ -45,8 +45,16 @@
       "請輸入 Giveme API password"
     ],
     [
-      "儲存後不會再顯示。",
-      "儲存時會透過 YS CART 加密工具保存。"
+      "啟用後，YS CART 的電子發票開立、作廢與查詢都交給 Giveme。",
+      "啟用後，YS CART 會將電子發票開立、作廢與查詢交由 Giveme provider 處理。"
+    ],
+    [
+      "Giveme 提供的 API 帳號。",
+      "簽章使用的 Giveme 帳號識別。"
+    ],
+    [
+      "Giveme 提供的 API 密碼，儲存後不會再顯示。",
+      "簽章使用的密碼。儲存時會透過 YS CART 加密工具保存。"
     ],
     [
       "已儲存的 API 密碼無法解密",

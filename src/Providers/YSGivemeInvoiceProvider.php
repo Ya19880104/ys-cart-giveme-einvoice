@@ -103,7 +103,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'type'        => 'text',
 				'required'    => true,
 				'placeholder' => '請輸入 Giveme 帳號',
-				'description' => '簽章使用的 Giveme 帳號識別。',
+				'description' => 'Giveme 提供的 API 帳號。',
 				'default'     => '',
 			],
 			[
@@ -112,7 +112,7 @@ class YSGivemeInvoiceProvider implements YSInvoiceProviderInterface {
 				'type'        => 'password',
 				'required'    => true,
 				'placeholder' => '請輸入 Giveme API 密碼',
-				'description' => '簽章使用的密碼。儲存後不會再顯示。',
+				'description' => 'Giveme 提供的 API 密碼，儲存後不會再顯示。',
 				'default'     => '',
 			],
 			[

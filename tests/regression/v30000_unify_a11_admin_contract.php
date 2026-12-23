@@ -83,18 +83,19 @@ foreach ( $fixture['cases'] as $case ) {
 	}
 	a11_check( $label . ' all card, section and general explanatory copy stays visible: ' . implode( ' | ', $missing_explanation ), [] === $missing_explanation );
 
-	// 畫面只寫店家看得懂的字；Giveme 文件上的欄位名稱放在 README 的對照表。欄位的 name、id 由上面逐表單的比對看著。
+	// 畫面只寫店家看得懂的字；Giveme 文件上的欄位名稱放在 README 的對照表。欄位的 name、id 由上面逐表單的比對看著。重做頁的卡片說明在標題旁的問號裡（data-ys-help）。
 	foreach ( [ 'Khamba' => [ $d, $x ], 'legacy' => [ $ld, $lx ] ] as $ui => [ $page_dom, $page_x ] ) {
 		$shown = $page_dom->textContent;
-		foreach ( $page_x->query( '//@placeholder' ) as $n ) { $shown .= ' ' . $n->value; }
-		$jargon = array_filter( [ 'uncode', 'idno', 'API password', '啟用 provider', 'orderCode', 'phone', 'donationCode', 'state=1', 'API log', '加密工具' ], static fn( string $word ): bool => str_contains( $shown, $word ) );
+		foreach ( $page_x->query( '//@placeholder | //@data-ys-help' ) as $n ) { $shown .= ' ' . $n->value; }
+		$jargon = array_filter( [ 'uncode', 'idno', 'API password', '啟用 provider', 'orderCode', 'phone', 'donationCode', 'state=1', 'API log', '加密工具', 'Giveme provider', '簽章使用' ], static fn( string $word ): bool => str_contains( $shown, $word ) );
 		a11_check( $label . ' ' . $ui . ' page shows no Giveme field names: ' . implode( ' | ', $jargon ), [] === $jargon );
 		$labels = [];
 		foreach ( [ 'enabled', 'uncode', 'idno', 'password', 'debug_log' ] as $key ) {
 			$labels[ $key ] = str_replace( '（必填）', '', trim( preg_replace( '/\s+/u', ' ', (string) $page_x->evaluate( 'string(//label[@for="ys-ec-giveme-' . $key . '"])' ) ) ) );
 		}
 		a11_check( $label . ' ' . $ui . ' labels are plain words: ' . implode( ' | ', $labels ), [ 'enabled' => '啟用 Giveme 電子發票', 'uncode' => '統一編號', 'idno' => '帳號', 'password' => 'API 密碼', 'debug_log' => '記錄每次送出與回應' ] === $labels );
-		a11_check( $label . ' ' . $ui . ' log switch says when to use it', str_contains( $shown, '平常不用開。查問題時再打開，關閉時只記錄錯誤。' ) && str_contains( $shown, '儲存後不會再顯示。' ) );
+		a11_check( $label . ' ' . $ui . ' log switch says when to use it', str_contains( $shown, '平常不用開。查問題時再打開，關閉時只記錄錯誤。' ) );
+		a11_check( $label . ' ' . $ui . ' says who issues invoices and where the account comes from', str_contains( $shown, '啟用後，YS CART 的電子發票開立、作廢與查詢都交給 Giveme。' ) && str_contains( $shown, 'Giveme 提供的 API 帳號。' ) && str_contains( $shown, 'Giveme 提供的 API 密碼，儲存後不會再顯示。' ) );
 	}
 	a11_check( $label . ' zero inline style, event handler, script or hostile image', 0 === $unsafe && 0 === $x->query( '//script|//img[@src="x"]' )->length );
 	$tabs = []; foreach ( $x->query( '//*[@data-ys-kh-href]' ) as $n ) { $tabs[] = $n->getAttribute( 'data-ys-kh-href' ); }
