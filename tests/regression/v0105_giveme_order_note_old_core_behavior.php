@@ -2,7 +2,7 @@
 /**
  * 訂單頁「必填還沒有填好」的說明，在較舊的 YS CART 上也寫得出來，後面的退款、備註照常出現。
  *
- * YS CART 2.55 起的訂單頁就有金額明細後面的掛點，3.0.0 才有輸出說明文字的元件；中間的版本要自己輸出。
+ * YS CART 2.55 起的訂單頁就有金額明細後面的掛點，3.0.5.1 才有原位一行字的元件；中間的版本要自己輸出。
  *
  *   O1  必填沒有填好：寫出缺哪幾欄，後面的退款、備註照常出現。
  *   O2  從來沒有存過設定：三欄都寫。
@@ -12,7 +12,7 @@
  *
  * 核心類別照核心自己的路徑載入，沒有的就是沒有；外掛的啟動流程是真的。WordPress、設定表和資料表是替身，不上網。
  *
- * Run: php -n -d extension=mbstring tests/regression/v0105_giveme_order_note_old_core_behavior.php <YS CART 2.55 以上的匯出夾>
+ * Run: php -n -d extension=mbstring tests/regression/v0105_giveme_order_note_old_core_behavior.php <YS CART 2.55～3.0.4 的匯出夾>
  */
 
 declare( strict_types=1 );
@@ -51,8 +51,10 @@ namespace {
 	$GLOBALS['giveme_translation'] = '';
 	$GLOBALS['wpdb']               = new class() {
 		public string $prefix     = 'wp_';
+		public string $options    = 'wp_options';
 		public string $last_error = '';
 		public function prepare( string $sql, mixed ...$args ): string { return $sql; }
+		public function get_var( string $sql ): ?string { return null; }
 		public function get_results( string $sql ): array { return $GLOBALS['giveme_invoices']; }
 		public function get_row( string $sql ): ?object { return $GLOBALS['giveme_invoices'][0] ?? null; }
 	};
@@ -84,6 +86,8 @@ namespace {
 	function sanitize_key( mixed $key ): string { return (string) preg_replace( '/[^a-z0-9_-]/', '', strtolower( (string) $key ) ); }
 	function esc_html( mixed $text ): string { return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' ); }
 	function esc_attr( mixed $text ): string { return esc_html( $text ); }
+	function esc_url( mixed $text ): string { return esc_html( $text ); }
+	function admin_url( string $path = '' ): string { return 'https://shop.example.test/wp-admin/' . $path; }
 	function __( string $text, string $domain = '' ): string { return $GLOBALS['giveme_translation'] . $text; }
 	function esc_html__( string $text, string $domain = '' ): string { return esc_html( __( $text ) ); }
 
@@ -106,7 +110,7 @@ namespace {
 		$ok ? ++$pass : ++$fail;
 		echo ( $ok ? 'PASS ' : 'FAIL ' ) . $label . ( $ok ? '' : ' expected=' . json_encode( $expected, JSON_UNESCAPED_UNICODE ) . ' got=' . json_encode( $actual, JSON_UNESCAPED_UNICODE ) ) . "\n";
 	};
-	// 後台訂單頁：金額明細 → 掛點 → 退款 → 備註。[ 說明的文字、說明的標記是不是 HTML 段落、後面兩塊有沒有出現 ]
+	// 後台訂單頁：金額明細 → 掛點 → 退款 → 備註。[ 說明的文字、說明的標記是不是紅字段落加設定頁連結、後面兩塊有沒有出現 ]
 	$page = static function (): array {
 		ob_start();
 		try {
@@ -119,18 +123,18 @@ namespace {
 		} finally {
 			ob_end_clean();
 		}
-		return [ html_entity_decode( strip_tags( $note ), ENT_QUOTES, 'UTF-8' ), '' === $note || 1 === preg_match( '~^<p class="[^"<>]+">[^<>]+</p>$~', trim( $note ) ), $rest ];
+		return [ html_entity_decode( strip_tags( $note ), ENT_QUOTES, 'UTF-8' ), '' === $note || 1 === preg_match( '~^<p class="ysca-field__error" role="alert">[^<>]+ <a href="https://shop\.example\.test/wp-admin/admin\.php\?page=ys-provider-giveme">[^<>]+</a></p>$~', trim( $note ) ), $rest ];
 	};
 	$start = static function ( ?array $account, bool $enabled = true, array $statuses = [] ): void {
 		YSEcommerce::$settings      = [ 'ys_provider_ys_giveme_enabled' => $enabled ? '1' : '0' ];
 		$GLOBALS['giveme_options']  = null === $account ? [] : [ 'ys_ec_giveme_settings' => $account ];
 		$GLOBALS['giveme_invoices'] = array_map( static fn ( string $status ): object => (object) [ 'id' => 1, 'order_id' => 7, 'provider' => 'giveme', 'status' => $status, 'error_message' => '' ], $statuses );
 	};
-	$text   = static fn ( string $fields ): array => [ "Giveme 已啟用，但還沒有填好：{$fields}。請到 Giveme 設定頁填好並儲存，這裡才會出現 Giveme。", true, '退款、備註照常出現' ];
+	$text   = static fn ( string $fields ): array => [ "Giveme 還沒有填好：{$fields}，請到 Giveme 設定頁填寫。 前往 Giveme 設定", true, '退款、備註照常出現' ];
 	$silent = [ '', true, '退款、備註照常出現' ];
 
-	echo 'MODE core=' . YS_ECOMMERCE_VERSION . ' text_partial=' . ( class_exists( \YangSheep\Ecommerce\Admin\Partials\YSAdminTextPartial::class ) ? 'yes' : 'no' ) . "\n";
-	$check( 'O0 說明文字的元件從 3.0.0 起才有', version_compare( YS_ECOMMERCE_VERSION, '3.0.0', '>=' ), class_exists( \YangSheep\Ecommerce\Admin\Partials\YSAdminTextPartial::class ) );
+	echo 'MODE core=' . YS_ECOMMERCE_VERSION . "\n";
+	$check( 'O0 這個 YS CART 沒有原位一行字的元件', false, method_exists( \YangSheep\Ecommerce\Admin\Partials\YSAdminNoticePartial::class, 'line' ) );
 	$start( [ 'uncode' => '12345678' ] );
 	$check( 'O1 帳號、密碼沒有填：寫出缺哪幾欄，後面照常出現', $text( '帳號、API 密碼' ), $page() );
 	$start( null );
@@ -146,7 +150,7 @@ namespace {
 	$start( [ 'uncode' => '12345678', 'idno' => 'demo' ] );
 	$GLOBALS['giveme_translation'] = '<b>"&';
 	$expected                      = $text( 'API 密碼' );
-	$expected[0]                   = '<b>"&' . $expected[0];
+	$expected[0]                   = '<b>"&' . str_replace( '前往', '<b>"&前往', $expected[0] );
 	$check( 'O5 文字一律跳脫', $expected, $page() );
 
 	echo "RESULT {$pass} passed, {$fail} failed\n";

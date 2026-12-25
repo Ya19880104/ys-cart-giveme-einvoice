@@ -1,6 +1,6 @@
 # YS CART Giveme E-Invoice
 
-**v0.1.5 | Bundled YS Plugin Hub Client 2.0.11**
+**v0.1.6 | Bundled YS Plugin Hub Client 2.0.11**
 
 Independent YS CART invoice provider addon for Giveme electronic invoices.
 
@@ -23,6 +23,7 @@ This addon registers the `giveme` invoice provider through the YS CART provider 
 
 ## 使用前請先看
 
+- **Giveme 有沒有啟用，看 YS CART 的「電子發票供應商」頁**（較舊的版本叫「供應商管理」）。Giveme 設定頁的開關和那一頁是同一個。啟用了但帳號、密碼空白或解不開時，後台會用紅字寫出原因，這時不會用 Giveme 開立。
 - **YS CART 3.0.2 以上，付款後自動開立、取消或退款後自動作廢，照 YS CART 的發票設定。** 要自己開發票的店家，請把「開立模式」選成手動。較早的 YS CART 請在訂單頁手動開立和作廢，並關閉這兩項自動處理。
 - **開始自動開立之前就付款的訂單，不會自動開立。** 這些訂單可能已經在 Giveme 後台開過發票。訂單頁會有說明，確認沒有開過再按開立。把「開立模式」從手動改成自動，或停用 Giveme 後再啟用，都從那時候重新算。
 - **升級到 0.1.4 之前就取消或退款的訂單，不會自動作廢。** 訂單頁會有說明，要作廢請按「作廢」。

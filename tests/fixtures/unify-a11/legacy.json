@@ -57,8 +57,8 @@
       "簽章使用的密碼。儲存時會透過 YS CART 加密工具保存。"
     ],
     [
-      "已儲存的 API 密碼無法解密",
-      "已儲存的 API password 無法解密"
+      "存著的 API 密碼用網站目前的加密金鑰解不開，目前不會用 Giveme 開立發票。請重新輸入 API 密碼後儲存。",
+      "已儲存的 API password 無法解密，請重新輸入後儲存。"
     ],
     [
       "\t\t\t</label>\n\t\t\n\t\t\t</div>\n\t\t<div class=\"ysca-field\">\n\t\t<label class=\"ysca-field__label\" for=\"ys-ec-giveme-enable_mobile_carrier\">",
@@ -101,7 +101,11 @@
       "紀錄 API 摘要時會遮蔽 sign 與 password。"
     ],
     [
-      "\t\t\t\t<p class=\"description\">目前請在訂單頁手動開立；發票設定的「自動開立」與「取消訂單自動作廢」請先關閉。</p>\n",
+      "\t\t\t\t<p class=\"description\" id=\"ys-ec-giveme-enabled-hint\">目前已啟用，和「供應商管理」頁是同一個開關。目前請在訂單頁手動開立；發票設定的「自動開立」與「取消訂單自動作廢」請先關閉。</p>\n",
+      ""
+    ],
+    [
+      "\t\t\t\t<p class=\"description\" id=\"ys-ec-giveme-enabled-hint\">目前已停用。要啟用請到「供應商管理」頁打開。目前請在訂單頁手動開立；發票設定的「自動開立」與「取消訂單自動作廢」請先關閉。</p>\n",
       ""
     ]
   ],
@@ -185,7 +189,7 @@
       "get": {},
       "status": 200,
       "bad_crypto": true,
-      "notice": "已儲存的 API 密碼無法解密，請重新輸入後儲存。",
+      "notice": "存著的 API 密碼用網站目前的加密金鑰解不開，目前不會用 Giveme 開立發票。請重新輸入 API 密碼後儲存。",
       "sha256": "6224861c14cc2fda157f90ce9e6ed9f51ee125c6114511898c940f444466e893",
       "html_bytes": 9886,
       "crlf": 0

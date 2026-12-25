@@ -4,9 +4,10 @@
  *
  * YS CART 有右下通知（YSAdminNoticePartial::feedback）與原位一行字（::line）時：
  *   - 存檔成功只有右下通知；沒有完整儲存是右下通知加上表單裡第一個欄位之前的一行紅字；頁首都沒有提示框。
- *   - 已儲存的密碼解不開：密碼欄下方紅字，不跳通知，其他後台頁也不放提示框。
+ *   - 已儲存的密碼解不開：密碼欄下方紅字，不跳通知；總覽、發票設定、電子發票供應商頁各一行紅字加設定頁連結，其他後台頁不放。
  *   - 關閉 Giveme 並存檔後，在供應商頁跳「已儲存、已停用」。
- *   - 啟用了但必填沒有填好：啟用開關下方的灰字寫出缺哪幾欄。
+ *   - 啟用了但必填沒有填好：紅字寫在空白的那一欄下方。
+ *   - 啟用開關下方的灰字寫現在是啟用還是停用。
  * 沒有這兩個方法的 YS CART（3.0.0～3.0.2）照舊用提示框。
  *
  * 畫面用真的 YS CART 元件畫（tests/Support/unify-a11-render-probe.php）。
@@ -18,7 +19,9 @@ declare( strict_types=1 );
 
 const SAVED_TEXT    = '設定已儲存。';
 const FAILED_TEXT   = '設定未完整儲存，請重新整理後再試';
-const PASSWORD_TEXT = '已儲存的 API 密碼無法解密，請重新輸入後儲存。';
+const PASSWORD_TEXT = '存著的 API 密碼用網站目前的加密金鑰解不開，目前不會用 Giveme 開立發票。請重新輸入 API 密碼後儲存。';
+const BROKEN_TEXT   = 'Giveme 的 API 密碼解不開，請到 Giveme 設定頁重新填寫。 前往 Giveme 設定';
+const EMPTY_TEXT    = '還沒有填寫，目前不會用 Giveme 開立發票。';
 const DISABLED_TEXT = 'Giveme 設定已儲存，Giveme 已停用。';
 
 $root = dirname( __DIR__, 2 );
@@ -27,6 +30,8 @@ if ( '--notices' === ( $argv[1] ?? '' ) ) {
 	// 子程序：掛在後台頁的兩則提示。通知元件與供應商頁類別用真的核心檔案。
 	$core = $argv[2];
 	define( 'ABSPATH', __DIR__ . '/' );
+	preg_match( "/'YS_ECOMMERCE_VERSION'\s*,\s*'([^']+)'/", (string) file_get_contents( $core . '/ys-cart.php' ), $version );
+	define( 'YS_ECOMMERCE_VERSION', $version[1] );
 	define( 'YS_GIVEME_EINVOICE_DIR', $root . '/' );
 	define( 'YS_GIVEME_EINVOICE_VERSION', 'test' );
 	define( 'YS_GIVEME_EINVOICE_BASENAME', 'ys-cart-giveme-einvoice/ys-cart-giveme-einvoice.php' );
@@ -67,6 +72,8 @@ if ( '--notices' === ( $argv[1] ?? '' ) ) {
 	echo json_encode( [
 		'disabled'      => $print( [ 'page' => 'ys-ec-invoice-providers', 'ys_ec_giveme_disabled' => '1' ] ),
 		'no_flag'       => $print( [ 'page' => 'ys-ec-invoice-providers' ] ),
+		'overview'      => $print( [ 'page' => 'ys-cart' ] ),
+		'invoice_page'  => $print( [ 'page' => 'ys-ec-invoice-settings' ] ),
 		'other_page'    => $print( [ 'page' => 'ys-ec-orders', 'ys_ec_giveme_disabled' => '1' ] ),
 		'no_capability' => $print( [ 'page' => 'ys-ec-invoice-providers', 'ys_ec_giveme_disabled' => '1' ], false ),
 	], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR );
@@ -131,11 +138,12 @@ $view = static function ( DOMXPath $x ) use ( $has ): array {
 		'toast'    => $toast,
 		'boxes'    => $texts( $x->query( '//*[' . $has( 'ysca-notice' ) . ' or ' . $has( 'notice' ) . ']' ) ),
 		'lines'    => $texts( $x->query( '//form//*[' . $has( 'ysca-notice-line' ) . ' and @role="alert" and following::input[@name="ys_ec_giveme_enabled"]]' ) ),
+		'page'     => $texts( $x->query( '//*[@role="alert" and @data-ys-notice-placement="page" and .//a[@href="https://example.test/wp-admin/admin.php?page=ys-provider-giveme"]]' ) ),
 		'password' => $texts( $x->query( '//*[@id="ys-ec-giveme-password-error"]' ) ),
 		'invalid'  => $x->query( '//input[@name="password" and @aria-invalid="true" and contains(@aria-describedby,"ys-ec-giveme-password-error")]' )->length,
 	];
 };
-$none   = [ 'toast' => [], 'boxes' => [], 'lines' => [], 'password' => [], 'invalid' => 0 ];
+$none   = [ 'toast' => [], 'boxes' => [], 'lines' => [], 'page' => [], 'password' => [], 'invalid' => 0 ];
 $keys   = 'ys_ec_giveme_saved ys_ec_giveme_save_failed';
 $saved  = [ 'ys_ec_giveme_saved' => '1' ];
 $failed = [ 'ys_ec_giveme_save_failed' => '1' ];
@@ -158,33 +166,37 @@ foreach ( [ '新核心' => $core, '舊核心' => $fallback ] as $name => $dir ) 
 	$check( "{$name}：帳號那一區直接看得到灰字，寫明要先請 Giveme 把主機 IP 加入白名單", 1, $render( $dir, 'provider-configured', [] )->query( '//*[' . $has( 'form-text' ) . ' or ' . $has( 'ysca-field__hint' ) . '][contains(.,"使用前要請 Giveme 把網站主機的 IP 加入白名單。")]' )->length );
 }
 $hint_near_switch = static fn ( string $core, array $invoice ): string => trim( (string) $render( $core, 'provider-configured', [], [ 'ys_ec_invoice_settings' => $invoice ] )->evaluate( 'string(//*[@id="ys-ec-giveme-enabled-hint"])' ) );
-$hint_expected    = [ '目前請在訂單頁手動開立；發票設定的「自動開立」與「取消訂單自動作廢」請先關閉。', '目前請在訂單頁手動開立。' ];
+$state_text       = '目前已啟用，和「供應商管理」頁是同一個開關。';
+$hint_expected    = [ $state_text . '目前請在訂單頁手動開立；發票設定的「自動開立」與「取消訂單自動作廢」請先關閉。', $state_text . '目前請在訂單頁手動開立。' ];
 foreach ( [ '新核心' => $core, '舊核心' => $fallback ] as $name => $dir ) {
 	$check( "{$name}：啟用開關下方的灰字，發票設定開著自動開立時請先關閉，都關閉時只請手動開立", $hint_expected, [
 		$hint_near_switch( $dir, [ 'mode' => 'auto', 'auto_void_on_cancel' => false ] ), $hint_near_switch( $dir, [ 'mode' => 'manual', 'auto_void_on_cancel' => false ] ),
 	] );
 }
-// 啟用了但必填沒有填好：開關下方的灰字寫出缺哪幾欄，名稱和欄位上的字相同。
-$setup_hint = static function ( string $core, array $filled, string $id = 'provider-empty', string $mode = 'kh', string $enabled = '1' ) use ( $render ): string {
-	$x    = $render( $core, $id, [], [ 'ys_provider_ys_giveme_enabled' => $enabled, 'ys_ec_giveme_settings' => $filled ], $mode );
-	$text = (string) $x->evaluate( 'string(' . ( 'kh' === $mode ? '//*[@id="ys-ec-giveme-enabled-hint"]' : '//form/section[1]//p[2]' ) . ')' );
-	return explode( '目前請在訂單頁手動開立', trim( $text ) )[0];
+// 啟用了但必填沒有填好：紅字寫在空白的那一欄下方。回傳 [ 開關下方的灰字, 統一編號、帳號、密碼欄下方的紅字 ]。
+$setup = static function ( string $core, array $filled, string $mode = 'kh', string $enabled = '1' ) use ( $render, $has ): array {
+	$x = $render( $core, 'provider-empty', [], [ 'ys_provider_ys_giveme_enabled' => $enabled, 'ys_ec_giveme_settings' => $filled ], $mode );
+	return [
+		explode( '目前請在訂單頁手動開立', trim( (string) $x->evaluate( 'string(//*[@id="ys-ec-giveme-enabled-hint"])' ) ) )[0],
+		...array_map( static fn( string $key ): string => trim( (string) $x->evaluate( 'string(' . ( 'kh' === $mode ? '//*[@id="ys-ec-giveme-' . $key . '-error"]' : '//div[' . $has( 'ysca-field' ) . '][.//*[@id="ys-ec-giveme-' . $key . '"]]//p[@role="alert"]' ) . ')' ) ), [ 'uncode', 'idno', 'password' ] ),
+	];
 };
-$setup_text = static fn ( string $fields ): string => "還沒有填好：{$fields}。填好並儲存後，訂單頁才會出現 Giveme。";
-$account    = [ 'uncode' => '12345678', 'idno' => 'demo', 'password' => 'demo-pass' ];
+$account = [ 'uncode' => '12345678', 'idno' => 'demo', 'password' => 'demo-pass' ];
 foreach ( [ '新核心' => [ $core, 'kh' ], '舊核心' => [ $fallback, 'kh' ], '較舊的畫面' => [ $core, 'v3-legacy' ] ] as $name => [ $dir, $mode ] ) {
-	$check( "{$name}：啟用了但必填沒有填好，開關下方寫出缺哪幾欄；都填好、沒有啟用時不寫", [ $setup_text( '統一編號、帳號、API 密碼' ), $setup_text( '帳號' ), '', '' ], [
-		$setup_hint( $dir, [], mode: $mode ), $setup_hint( $dir, [ 'idno' => ' ' ] + $account, mode: $mode ), $setup_hint( $dir, $account, mode: $mode ), $setup_hint( $dir, [], mode: $mode, enabled: '0' ),
+	$check( "{$name}：啟用了但必填沒有填好，空白的那幾欄下方有紅字；都填好、沒有啟用時不寫", [
+		[ $state_text, EMPTY_TEXT, EMPTY_TEXT, EMPTY_TEXT ], [ $state_text, '', EMPTY_TEXT, '' ], [ $state_text, '', '', '' ], [ '目前已停用。要啟用請到「供應商管理」頁打開。', '', '', '' ],
+	], [
+		$setup( $dir, [], $mode ), $setup( $dir, [ 'idno' => ' ' ] + $account, $mode ), $setup( $dir, $account, $mode ), $setup( $dir, [], $mode, '0' ),
 	] );
 }
-$check( '密碼解不開：密碼欄已經有紅字，開關下方不重複說', '', $setup_hint( $core, (array) $cases['decrypt-failed']['options']['ys_ec_giveme_settings'], 'decrypt-failed' ) );
 $check( '舊核心存檔成功：照舊提示框', [ 'boxes' => [ SAVED_TEXT ] ] + $none, $view( $render( $fallback, 'provider-configured', $saved ) ) );
 $check( '舊核心沒有完整儲存：照舊提示框', [ 'boxes' => [ FAILED_TEXT ] ] + $none, $view( $render( $fallback, 'provider-configured', $failed ) ) );
 $check( '舊核心密碼解不開：照舊提示框', [ 'boxes' => [ PASSWORD_TEXT ] ] + $none, $view( $render( $fallback, 'decrypt-failed', [] ) ) );
 
 $new = array_map( static fn( string $html ): array => $view( $GLOBALS['giveme_dom']( $html ) ), $child( [ __FILE__, '--notices', $core ], $core ) );
-$check( '關閉後的供應商頁：右下通知「已停用」；其他頁、沒有旗標、沒有權限都不顯示，密碼提示不放在別的頁', [
-	'disabled' => [ 'toast' => [ [ 'success', DISABLED_TEXT, 'ys_ec_giveme_disabled', true ] ] ] + $none, 'no_flag' => $none, 'other_page' => $none, 'no_capability' => $none,
+$broken = [ 'page' => [ BROKEN_TEXT ] ] + $none;
+$check( '關閉後的供應商頁：右下通知「已停用」；密碼解不開只在總覽、發票設定、電子發票供應商頁各一行；沒有權限都不顯示', [
+	'disabled' => [ 'toast' => [ [ 'success', DISABLED_TEXT, 'ys_ec_giveme_disabled', true ] ] ] + $broken, 'no_flag' => $broken, 'overview' => $broken, 'invoice_page' => $broken, 'other_page' => $none, 'no_capability' => $none,
 ], $new );
 $old   = $child( [ __FILE__, '--notices', $fallback ], $fallback );
 $boxes = static fn( string $html ): array => $view( $GLOBALS['giveme_dom']( $html ) )['boxes'];

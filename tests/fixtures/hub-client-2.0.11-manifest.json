@@ -5,7 +5,7 @@
   "release": {
     "entry": "ys-cart-giveme-einvoice.php",
     "constant": "YS_GIVEME_EINVOICE_VERSION",
-    "version": "0.1.5"
+    "version": "0.1.6"
   },
   "bundle": {
     "root": "vendor/yangsheep/ys-plugin-hub-client",
@@ -133,6 +133,6 @@
   },
   "integrity": {
     "form": "recursively-key-sorted-minified-json-utf8-lf-with-manifest_sha256-empty",
-    "manifest_sha256": "a2e8d29fa86793657928839ad9418bc9bf637e38dc805a676c33f0bc4a6d397e"
+    "manifest_sha256": "2145bc0f85f2ce766aa1e80f081caece69b713de15e58058521e28ffea8335c8"
   }
 }

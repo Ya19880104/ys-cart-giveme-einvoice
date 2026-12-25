@@ -11,8 +11,8 @@
  *   F  取消訂單自動作廢；沒有明確結果就不再送，手動作廢也請店家先到平台查。沒有作廢成功時，訂單頁寫原因和下一步。
  *   G  課稅別不只一種：不送出，寫原因。
  *   H  YS CART 3.0.2 以前（或沒有自動介面）：不自動開立、不自動作廢；失敗原因寫進訂單紀錄，顧客的訂單頁只看到一句。
- *   K  升級前就取消或退款的訂單不自動作廢，訂單頁用灰字說明；升級後才取消、才退款的照常作廢。
- *   L  供應商打開後，訂單頁馬上有 Giveme；必填沒有填好時沒有，灰字寫出缺哪幾欄。
+ *   K  升級前就取消或退款的訂單不自動作廢，訂單頁用灰字說明；升級後才取消、才退款的照常作廢。有一次讀不到那份清單時不重記。
+ *   L  供應商打開後，訂單頁馬上有 Giveme；必填沒有填好時沒有，紅字寫出缺哪幾欄。
  *
  * 不連資料庫、不上網：資料表和 HTTP 是替身；發票管理器、供應商名單、發票列、訂單、排程、連線圍欄、外掛的啟動檔和供應商都是真的。
  *
@@ -57,6 +57,7 @@ namespace {
 		public static string $broken_table = '';
 
 		public string $prefix = 'wp_';
+		public string $options = 'wp_options';
 		public string $last_error = '';
 		public int $insert_id = 0;
 		public string $cid;
@@ -87,8 +88,8 @@ namespace {
 
 		/** @return array<int,array<string,mixed>> */
 		private function rows( string $sql ): array {
-			preg_match( '/(?:FROM|UPDATE|INTO) (wp_\w+)/', $sql, $table );
-			$rows  = self::$tables[ $table[1] ] ?? [];
+			preg_match( '/(?:FROM|UPDATE|INTO) `?(wp_\w+)/', $sql, $table );
+			$rows  = self::$tables[ $table[1] ?? '' ] ?? [];
 			$where = explode( 'NOT EXISTS', (string) ( preg_split( '/\sWHERE\s/', $sql, 2 )[1] ?? '' ) )[0];
 			if ( str_contains( $where, 'CONNECTION_ID()' ) && ( ! str_contains( $where, "'{$this->cid}'" ) || ! str_contains( $where, "'{$this->owner}'" ) ) ) {
 				return [];
@@ -150,6 +151,10 @@ namespace {
 
 		public function get_var( string $sql ): ?string {
 			$this->last_error = '';
+			if ( preg_match( "/^SELECT option_id FROM wp_options WHERE option_name = '([^']+)'/", $sql, $option ) ) {
+				$this->last_error = in_array( $option[1], $GLOBALS['giveme_unread'], true ) ? 'synthetic read failure' : '';
+				return '' === $this->last_error && in_array( $option[1], array_column( self::$tables['wp_options'], 'option_name' ), true ) ? '9' : null;
+			}
 			return match ( true ) { str_contains( $sql, 'GET_LOCK' ) => '1', str_contains( $sql, 'COUNT(*)' ) => '0', default => null };
 		}
 
@@ -212,8 +217,18 @@ namespace {
 	function get_transient( string $key ): mixed { return false; }
 	function set_transient( string $key, mixed $value, int $ttl = 0 ): bool { return true; }
 	function delete_transient( string $key ): bool { return true; }
-	function wp_cache_delete( mixed ...$args ): bool { return true; }
+	// 讀取出錯時，WordPress 在這個請求裡一直當成沒有存過；giveme_late 是直接再讀一次就讀得到的，有物件快取的網站會一直記到清掉 notoptions 為止。
+	$GLOBALS['giveme_unread'] = $GLOBALS['giveme_late'] = [];
+	function wp_cache_delete( string $key, string $group = '' ): bool {
+		if ( [ 'notoptions', 'options' ] === [ $key, $group ] ) {
+			$GLOBALS['giveme_late'] = [];
+		}
+		return true;
+	}
 	function get_option( string $name, mixed $default = false ): mixed {
+		if ( in_array( $name, [ ...$GLOBALS['giveme_unread'], ...$GLOBALS['giveme_late'] ], true ) ) {
+			return $default;
+		}
 		foreach ( wpdb::$tables['wp_options'] as $row ) {
 			if ( $name === $row['option_name'] ) {
 				$value = @unserialize( $row['option_value'] );
@@ -226,6 +241,7 @@ namespace {
 		if ( false !== get_option( $name ) ) {
 			return false;
 		}
+		delete_option( $name ); // 讀不到時當成沒有這一筆，寫入會蓋過原來的值，和 WordPress 相同。
 		wpdb::$tables['wp_options'][] = [ 'option_name' => $name, 'option_value' => is_array( $value ) ? serialize( $value ) : (string) $value ];
 		return true;
 	}
@@ -239,6 +255,7 @@ namespace {
 	function esc_html( mixed $text ): string { return htmlspecialchars( (string) $text, ENT_QUOTES, 'UTF-8' ); }
 	function esc_attr( mixed $text ): string { return esc_html( $text ); }
 	function esc_url( mixed $url ): string { return esc_html( $url ); }
+	function esc_html__( string $text, string $domain = '' ): string { return esc_html( $text ); }
 	function esc_html_e( string $text, string $domain = '' ): void { echo esc_html( $text ); }
 	function esc_attr_e( string $text, string $domain = '' ): void { echo esc_html( $text ); }
 	function sanitize_html_class( string $class ): string { return $class; }
@@ -247,6 +264,7 @@ namespace {
 	function get_current_user_id(): int { return 0; }
 	function is_user_logged_in(): bool { return false; }
 	function wp_hash( string $data ): string { return md5( $data ); }
+	function admin_url( string $path = '' ): string { return 'https://shop.example.test/wp-admin/' . $path; }
 	function rest_url( string $path = '' ): string { return 'https://shop.example.test/wp-json/' . $path; }
 	function add_query_arg( array $args, string $url ): string { return $url . '?' . http_build_query( $args ); }
 	function wp_timezone(): DateTimeZone { return new DateTimeZone( 'Asia/Taipei' ); }
@@ -350,6 +368,7 @@ namespace {
 			'wp_ys_ec_settings'     => [],
 		];
 		wpdb::$broken_table        = '';
+		$GLOBALS['giveme_unread']  = $GLOBALS['giveme_late'] = [];
 		$GLOBALS['wpdb']           = new wpdb();
 		$GLOBALS['wpdb']->owner    = str_repeat( 'a', 32 );
 		$GLOBALS['giveme_sent']    = [];
@@ -456,9 +475,9 @@ namespace {
 	$ip_text  = '：網站主機的 IP（203.0.113.10）還沒有加入 Giveme 的白名單。請聯絡 Giveme 把這個 IP 加進去，再回到這張訂單按一次';
 	$ip_reply = $reply( '{"msg":"IP不在白名單!IP:203.0.113.10","success":"false"}' );
 
-	// ── L：供應商打開後的訂單頁。必填沒有填好時，可以開立的名單裡沒有 Giveme，灰字寫出缺哪幾欄；填好儲存後，下一次打開就有。──
+	// ── L：供應商打開後的訂單頁。必填沒有填好時，可以開立的名單裡沒有 Giveme，紅字寫出缺哪幾欄；填好儲存後，下一次打開就有。──
 	$listed   = static fn (): bool => isset( YSInvoiceRegistry::get_enabled()['giveme'] );
-	$unfilled = static fn ( string $fields ): string => "[muted]Giveme 已啟用，但還沒有填好：{$fields}。請到 Giveme 設定頁填好並儲存，這裡才會出現 Giveme。";
+	$unfilled = static fn ( string $fields ): string => "<p class=\"ysca-field__error\" role=\"alert\">Giveme 還沒有填好：{$fields}，請到 Giveme 設定頁填寫。 <a href=\"https://shop.example.test/wp-admin/admin.php?page=ys-provider-giveme\">前往 Giveme 設定</a></p>";
 	$start();
 	$account = get_option( 'ys_ec_giveme_settings' );
 	$check( 'L1 都填好了：名單裡有 Giveme，訂單頁沒有多出說明', [ true, '' ], [ $listed(), $note() ] );
@@ -480,6 +499,31 @@ namespace {
 		$set_option( 'ys_ec_giveme_settings', [] );
 		$check( 'L8 標記過已在發票平台手動開立的訂單：不寫', '', $note() );
 	}
+	foreach ( [ '0 元訂單' => [ 'total' => '0.00' ], '外幣訂單' => [ 'currency' => 'USD' ] ] + ( is_callable( [ YSInvoiceManager::class, 'order_status_allows_invoice_issue' ] ) ? [ '訂單已取消' => [ 'status' => 'cancelled' ] ] : [] ) as $name => $order ) {
+		$start( $order );
+		$set_option( 'ys_ec_giveme_settings', [] );
+		$check( "L9 {$name}本來就不開立：不寫", '', $note() );
+	}
+
+	// 店家選了別家開發票，Giveme 開著但沒有填好。
+	$other = new class() implements \YangSheep\Ecommerce\Invoice\YSInvoiceProviderInterface {
+		public bool $enabled = true;
+		public function get_id(): string { return 'other_invoice'; }
+		public function get_title(): string { return '別家發票'; }
+		public function is_enabled(): bool { return $this->enabled; }
+		public function get_settings_fields(): array { return []; }
+		public function issue_invoice( array $invoice_data ): array { return []; }
+		public function void_invoice( string $invoice_number, string $reason = '' ): array { return []; }
+		public function query_invoice( string $invoice_number ): array { return []; }
+		public function get_carrier_types(): array { return []; }
+		public function get_customer_invoice_url( string $invoice_number, array $context = [] ): array { return []; }
+	};
+	$start( [], [ 501 => '1' ], [ 'active_provider' => 'other_invoice' ] );
+	$set_option( 'ys_ec_giveme_settings', [] );
+	YSInvoiceRegistry::register( $other );
+	$check( 'L10 店家選了別家、那一家能開立：不寫', [ [ 'other_invoice' ], '' ], [ array_keys( YSInvoiceRegistry::get_enabled() ), $note() ] );
+	$other->enabled = false;
+	$check( 'L11 那一家也不能開立：照舊寫缺哪幾欄', [ [], $unfilled( '統一編號、帳號、API 密碼' ) ], [ array_keys( YSInvoiceRegistry::get_enabled() ), $note() ] );
 
 	if ( ! $auto ) {
 		// ── H：YS CART 3.0.2 以前，或沒有自動介面 ──
@@ -503,7 +547,8 @@ namespace {
 		// 3.0.2 起，顧客的訂單頁由 YS CART 換成它自己的一句。
 		$shown = version_compare( YS_ECOMMERCE_VERSION, '3.0.2', '>=' ) ? '發票開立遇到問題，店家會協助處理。' : $neutral;
 		foreach ( [
-			'被拒'                => [ $rejected, '字軌已用完', 4 ],
+			// 3.0.6 起重試要隔一段時間；這裡時間不動，排程不會再送。
+			'被拒'                => [ $rejected, '字軌已用完', is_file( $core . '/src/Invoice/YSInvoiceRetryPolicy.php' ) ? 1 : 4 ],
 			'主機 IP 不在白名單'  => [ $ip_reply, "Giveme 沒有接受這次開立{$ip_text}開立。", 1 ],
 			'帳號密碼不正確'      => [ $reply( '{"success":"false","msg":"帳號或密碼錯誤"}' ), '統一編號、帳號或密碼不正確。請到 Giveme 設定頁改好並儲存', 1 ],
 			'逾時'                => [ new WP_Error( 'timed out' ), $unclear_text, 1 ],
@@ -790,6 +835,16 @@ namespace {
 	$set_status( 'cancelled' );
 	$set_option( 'ys_ec_giveme_auto_since', null );
 	$check( 'K10 升級後才取消：不補記，照常作廢', [ [], '', [ 'void' => true ], [ 'cancelInvoice' ] ], [ $closed(), $note(), $event( 'processing', 'cancelled' ), $sent() ] );
+	foreach ( [ 'unread' => '讀不到', 'late' => '剛才讀不到、再讀一次讀得到' ] as $how => $name ) {
+		$issued();
+		$set_status( 'cancelled' );
+		$GLOBALS[ 'giveme_' . $how ] = [ 'ys_ec_giveme_closed_before' ];
+		YSInvoiceRegistry::reset();
+		YSInvoiceRegistry::init();
+		$GLOBALS['giveme_unread'] = [];
+		$row = array_column( wpdb::$tables['wp_options'], 'option_value', 'option_name' )['ys_ec_giveme_closed_before'] ?? null;
+		$check( "K28 升級後才取消，有一次{$name}那份清單：不重記，照常作廢", [ 'a:0:{}', [ 'void' => true ], [ 'cancelInvoice' ], [ 'voided' ] ], [ $row, $event( 'processing', 'cancelled' ), $sent(), $column( 'status' ) ] );
+	}
 	$closed_first( 'cancelled' );
 	$press_off();
 	$set_option( 'ys_ec_giveme_closed_before', null );

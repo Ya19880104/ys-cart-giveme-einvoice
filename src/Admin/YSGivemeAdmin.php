@@ -23,12 +23,13 @@ use YangSheep\Ecommerce\Models\YSInvoice;
 use YangSheep\Ecommerce\Utils\YSCrypto;
 use YangSheep\GivemeEInvoice\Providers\YSGivemeAutoInvoiceProvider;
 use YangSheep\GivemeEInvoice\Providers\YSGivemeInvoiceProvider;
+use YangSheep\GivemeEInvoice\Support\YSGivemeSwitchCutover;
 use YangSheep\GivemeEInvoice\YSGivemePlugin;
 
 final class YSGivemeAdmin {
 
 	public const OPTION_SETTINGS = 'ys_ec_giveme_settings';
-	/** 設定頁啟用開關的欄位名稱。0.1.2 以前也用這個名稱另外存一份在 wp_options，現在不讀也不改。 */
+	/** 設定頁啟用開關的欄位名稱。0.1.2 以前也用這個名稱另外存一份在 wp_options，現在只在更新後讀一次（YSGivemeSwitchCutover），不改。 */
 	public const OPTION_ENABLED  = 'ys_ec_giveme_enabled';
 
 	public const NONCE_ACTION     = 'ys_ec_save_giveme_settings';
@@ -38,6 +39,9 @@ final class YSGivemeAdmin {
 
 	/** 關閉 Giveme 並存檔後，導到 YS CART 供應商頁時帶的參數。 */
 	private const DISABLED_NOTICE_ARG = 'ys_ec_giveme_disabled';
+
+	/** 啟用了卻不能開立時，放一行說明的 YS CART 頁面：總覽、發票設定、電子發票供應商。 */
+	private const NOTICE_PAGES = [ 'ys-cart', 'ys-ec-invoice-settings', 'ys-ec-invoice-providers' ];
 
 	public static function register_admin_post_handlers(): void {
 		add_action( 'admin_post_ys_ec_save_giveme_settings', [ self::class, 'handle_save' ] );
@@ -85,6 +89,8 @@ final class YSGivemeAdmin {
 		$enabled  = YSGivemePlugin::is_enabled();
 		$notice   = self::resolve_notice();
 
+		$field_errors = self::field_errors( $notice );
+
 		YSAdminApp::open(
 			__( 'Giveme 電子發票', 'ys-cart-giveme-einvoice' ),
 			__( '電商系統 / 電子發票 / Giveme', 'ys-cart-giveme-einvoice' )
@@ -125,6 +131,9 @@ final class YSGivemeAdmin {
 		$enabled    = ! empty( $raw[ self::OPTION_ENABLED ] );
 		// 舊核心沒有回傳結果，只有明確的 false 代表寫入失敗。
 		$saved      = false !== YSProviderLifecycleState::set_provider_enabled( 'ys_giveme', $enabled, YSGivemePlugin::manifest() );
+		if ( $saved ) {
+			YSGivemeSwitchCutover::forget_turned_off();
+		}
 		$page       = self::MENU_SLUG;
 		$notice_key = $saved ? 'ys_ec_giveme_saved' : 'ys_ec_giveme_save_failed';
 		if ( $saved && ! $enabled ) {
@@ -325,17 +334,43 @@ final class YSGivemeAdmin {
 			: __( '目前請在訂單頁手動開立。', 'ys-cart-giveme-einvoice' );
 	}
 
-	/** 啟用開關下方的說明：必填還缺哪幾欄，以及這個版本的 YS CART 要不要手動開立。 */
+	/** 啟用開關下方的說明：現在是開還是關、和哪一頁是同一個開關（更新時被改成停用的說明原因），以及這個版本的 YS CART 要不要手動開立。 */
 	public static function enable_hint(): string {
-		$missing = self::missing_fields();
-		if ( self::password_needs_reentry() ) {
-			// 密碼欄下方已經有紅字。
-			unset( $missing['password'] );
+		$turned_off = YSGivemeSwitchCutover::turned_off_note();
+		if ( '' !== $turned_off ) {
+			return $turned_off . self::manual_issue_hint();
 		}
 
-		/* translators: %s: 欄位名稱，用頓號隔開。 */
-		return ( [] === $missing ? '' : sprintf( __( '還沒有填好：%s。填好並儲存後，訂單頁才會出現 Giveme。', 'ys-cart-giveme-einvoice' ), implode( '、', $missing ) ) )
-			. self::manual_issue_hint();
+		$page = 'ys-ec-invoice-providers' === self::providers_page()
+			? __( '電子發票供應商', 'ys-cart-giveme-einvoice' )
+			: __( '供應商管理', 'ys-cart-giveme-einvoice' );
+		$text = YSGivemePlugin::is_enabled()
+			/* translators: %s: YS CART 供應商頁的名稱。 */
+			? __( '目前已啟用，和「%s」頁是同一個開關。', 'ys-cart-giveme-einvoice' )
+			/* translators: %s: YS CART 供應商頁的名稱。 */
+			: __( '目前已停用。要啟用請到「%s」頁打開。', 'ys-cart-giveme-einvoice' );
+
+		return sprintf( $text, $page ) . self::manual_issue_hint();
+	}
+
+	/**
+	 * 不能開立的原因寫在哪一欄下方。
+	 *
+	 * @param array{type:string,message:string}|null $notice
+	 * @return array<string,string> 欄位 => 說明。
+	 */
+	private static function field_errors( ?array $notice ): array {
+		$errors   = array_fill_keys( array_keys( self::missing_fields() ), __( '還沒有填寫，目前不會用 Giveme 開立發票。', 'ys-cart-giveme-einvoice' ) );
+		$password = self::password_error();
+		if ( '' !== $password ) {
+			$errors['password'] = $password;
+		}
+		if ( 'error' === ( $notice['type'] ?? '' ) && ! self::has_inline_feedback() ) {
+			// 沒有原位提示的 YS CART，頁首已經用提示框寫了密碼解不開。
+			unset( $errors['password'] );
+		}
+
+		return $errors;
 	}
 
 	/**
@@ -347,32 +382,86 @@ final class YSGivemeAdmin {
 		return YSGivemePlugin::is_enabled() ? ( self::resolve_provider()?->missing_fields() ?? [] ) : [];
 	}
 
-	/** 訂單頁：必填沒有填好時，可以開立的供應商裡沒有 Giveme，說明缺哪幾欄。已經開立、或標記過在發票平台開立的訂單不寫。 */
-	private static function render_missing_note( object $order, int $order_id ): void {
+	/** 啟用了卻不能開立的原因；停用或沒有問題時是空字串。 */
+	private static function problem(): string {
 		$missing = self::missing_fields();
-		if ( [] === $missing
-			|| [] !== array_diff( array_column( YSInvoice::find_by_order( $order_id ), 'status' ), [ 'failed' ] )
-			|| ( class_exists( YSInvoiceManualIssueMark::class ) && YSInvoiceManualIssueMark::is_marked( $order ) ) ) {
-			return;
+		if ( [] === $missing ) {
+			return '';
+		}
+		if ( self::password_needs_reentry() ) {
+			return __( 'Giveme 的 API 密碼解不開，請到 Giveme 設定頁重新填寫。', 'ys-cart-giveme-einvoice' );
 		}
 
 		/* translators: %s: 欄位名稱，用頓號隔開。 */
-		$text = sprintf( __( 'Giveme 已啟用，但還沒有填好：%s。請到 Giveme 設定頁填好並儲存，這裡才會出現 Giveme。', 'ys-cart-giveme-einvoice' ), implode( '、', $missing ) );
-		if ( class_exists( YSAdminTextPartial::class ) ) {
-			YSAdminTextPartial::render( [ 'text' => $text, 'tag' => 'p', 'tone' => 'muted' ] );
-			return;
-		}
-		// YS CART 3.0.0 以前沒有這個元件，用 WordPress 的說明文字樣式。
-		printf( '<p class="description">%s</p>', esc_html( $text ) );
+		return sprintf( __( 'Giveme 還沒有填好：%s，請到 Giveme 設定頁填寫。', 'ys-cart-giveme-einvoice' ), implode( '、', $missing ) );
 	}
 
-	/** 訂單頁：說明必填缺哪幾欄、為什麼沒有自動開立，或為什麼沒有自動作廢。 */
+	/** 總覽、發票設定、電子發票供應商頁：啟用了卻不能開立時寫一行原因。只給有原位提示的 YS CART 用。 */
+	public static function render_page_notice(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- 只決定要不要顯示說明。
+		$page = isset( $_GET['page'] ) && is_string( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		if ( in_array( $page, self::NOTICE_PAGES, true ) ) {
+			self::render_problem( [ 'data-ys-notice-placement' => 'page' ] );
+		}
+
+		// 3.0.6 起供應商頁一家一列，說明收在名稱旁的問號裡，所以在頁面上再寫一行。
+		$turned_off = 'ys-ec-invoice-providers' === $page && version_compare( YS_ECOMMERCE_VERSION, '3.0.6', '>=' ) ? YSGivemeSwitchCutover::turned_off_note() : '';
+		if ( '' !== $turned_off ) {
+			/* translators: %s: 改成停用的原因。 */
+			YSAdminNoticePartial::line( [ 'tone' => 'muted', 'text' => sprintf( __( 'Giveme：%s', 'ys-cart-giveme-einvoice' ), $turned_off ), 'attrs' => [ 'data-ys-notice-placement' => 'page' ] ] );
+		}
+	}
+
+	/** 供應商頁 Giveme 那一列的說明：更新時被改成停用、店家還沒有決定之前，換成原因。 */
+	public static function describe_turned_off( $providers ) {
+		$turned_off = is_array( $providers ) && isset( $providers['ys_giveme'] ) ? YSGivemeSwitchCutover::turned_off_note() : '';
+		if ( '' !== $turned_off ) {
+			$providers['ys_giveme']['description'] = $turned_off;
+		}
+
+		return $providers;
+	}
+
+	/** @param array<string,string> $attrs */
+	private static function render_problem( array $attrs = [] ): void {
+		$text = self::problem();
+		if ( '' === $text ) {
+			return;
+		}
+
+		$link = [ 'text' => __( '前往 Giveme 設定', 'ys-cart-giveme-einvoice' ), 'href' => admin_url( 'admin.php?page=' . self::MENU_SLUG ) ];
+		if ( self::has_inline_feedback() ) {
+			YSAdminNoticePartial::line( [ 'tone' => 'danger', 'text' => $text, 'link' => $link, 'attrs' => $attrs ] );
+			return;
+		}
+		printf( '<p class="ysca-field__error" role="alert">%s <a href="%s">%s</a></p>', esc_html( $text ), esc_url( $link['href'] ), esc_html( $link['text'] ) );
+	}
+
+	/** 訂單頁：不能開立時，可以開立的供應商裡沒有 Giveme，寫出原因。已經開立、本來就不開立、或由別家開立的訂單不寫。 */
+	private static function render_order_problem( object $order, int $order_id ): void {
+		if ( (float) ( $order->total ?? 0 ) <= 0
+			|| 'TWD' !== strtoupper( ( $order->currency ?? '' ) ?: 'TWD' )
+			|| ( is_callable( [ YSInvoiceManager::class, 'order_status_allows_invoice_issue' ] ) && ! YSInvoiceManager::order_status_allows_invoice_issue( $order->status ?? null ) )
+			|| ( class_exists( YSInvoiceManualIssueMark::class ) && YSInvoiceManualIssueMark::is_marked( $order ) )
+			|| [] === self::missing_fields()
+			|| [] !== array_diff( array_column( YSInvoice::find_by_order( $order_id ), 'status' ), [ 'failed' ] ) ) {
+			return;
+		}
+
+		// 店家選了別家、而且那一家能開立時，和這張訂單無關。
+		$settings = (array) get_option( 'ys_ec_invoice_settings', [] );
+		if ( YSGivemeInvoiceProvider::ID === ( $settings['active_provider'] ?? '' ) || null === YSInvoiceRegistry::get_active_for_order( $order_id ) ) {
+			self::render_problem();
+		}
+	}
+
+	/** 訂單頁：說明為什麼不能開立、為什麼沒有自動開立，或為什麼沒有自動作廢。 */
 	public static function render_order_note( $order, $order_id ): void {
 		if ( ! is_object( $order ) ) {
 			return;
 		}
 
-		self::render_missing_note( $order, (int) $order_id );
+		self::render_order_problem( $order, (int) $order_id );
 		if ( ! YSGivemePlugin::supports_auto() ) {
 			return;
 		}
@@ -407,7 +496,7 @@ final class YSGivemeAdmin {
 	/** 已儲存的密碼解不開時的說明；沒有問題回空字串。 */
 	public static function password_error(): string {
 		return self::password_needs_reentry()
-			? __( '已儲存的 API 密碼無法解密，請重新輸入後儲存。', 'ys-cart-giveme-einvoice' )
+			? __( '存著的 API 密碼用網站目前的加密金鑰解不開，目前不會用 Giveme 開立發票。請重新輸入 API 密碼後儲存。', 'ys-cart-giveme-einvoice' )
 			: '';
 	}
 

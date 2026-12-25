@@ -78,6 +78,7 @@ namespace {
 		require_once $core . '/src/Invoice/YSInvoiceProviderInterface.php';
 		require $addon_root . '/' . $config['provider_source'];
 	}
+	require $addon_root . '/src/Support/YSGivemeSwitchCutover.php';
 	require $addon_root . '/' . $config['source'];
 	require $addon_root . '/' . $config['plugin_source'];
 	$plugin = $config['plugin_class']; $plugin::instance();

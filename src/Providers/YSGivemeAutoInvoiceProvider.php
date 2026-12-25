@@ -15,6 +15,7 @@ use YangSheep\Ecommerce\Invoice\YSInvoiceManager;
 use YangSheep\Ecommerce\Models\YSInvoice;
 use YangSheep\Ecommerce\Models\YSOrder;
 use YangSheep\Ecommerce\Services\Checkout\YSCheckoutTransactionFence;
+use YangSheep\GivemeEInvoice\Support\YSGivemeSwitchCutover;
 
 /**
  * 付款後自動開立、取消訂單自動作廢。組內容、送出、判斷結果都和手動相同（YSGivemeInvoiceProvider）。
@@ -44,16 +45,18 @@ final class YSGivemeAutoInvoiceProvider extends YSGivemeInvoiceProvider implemen
 	 * 記下從什麼時候開始自動處理。每次載入供應商時都會呼叫。
 	 *
 	 * 開立模式改成手動、或 Giveme 停用過，之後再開始自動開立時重新記：中間付款的訂單，店家可能已經在 Giveme 後台開過。
+	 * 讀取出錯時，看起來和關著、沒有記過一樣，所以要寫之前再確認一次：沒有真的讀到就什麼都不寫，下一個請求再看。
 	 */
 	public static function track_start( bool $enabled ): void {
-		if ( $enabled && false === get_option( self::OPTION_CLOSED ) ) {
+		if ( $enabled && false === get_option( self::OPTION_CLOSED ) && YSGivemeSwitchCutover::option_read( self::OPTION_CLOSED ) ) {
 			self::remember_closed_orders();
 		}
 
 		// 直接讀發票設定：每個請求都會走到這裡，不為了一個值載入發票管理器。沒有存過時，YS CART 的預設是手動。
 		$auto  = $enabled && 'auto' === ( ( (array) get_option( 'ys_ec_invoice_settings', [] ) )['mode'] ?? '' );
 		$since = (int) get_option( self::OPTION_SINCE, -1 );
-		if ( $auto ? $since <= 0 : 0 !== $since ) {
+		if ( ( $auto ? $since <= 0 : 0 !== $since )
+			&& YSGivemeSwitchCutover::switches_read() && YSGivemeSwitchCutover::option_read( 'ys_ec_invoice_settings' ) && YSGivemeSwitchCutover::option_read( self::OPTION_SINCE ) ) {
 			update_option( self::OPTION_SINCE, $auto ? time() : 0 );
 		}
 	}

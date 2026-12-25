@@ -25,11 +25,10 @@ $groups = [
 	'carriers' => [ esc_html__( '載具與捐贈', 'ys-cart-giveme-einvoice' ), esc_html__( '控制前台可選用的發票歸戶方式。', 'ys-cart-giveme-einvoice' ), [ 'enable_member_carrier', 'enable_mobile_carrier', 'enable_cdc_carrier', 'enable_donate' ] ],
 	'advanced' => [ esc_html__( '進階設定', 'ys-cart-giveme-einvoice' ), esc_html__( '日誌會遮住帳號、密碼、簽章、姓名、電話、地址、Email 和載具。', 'ys-cart-giveme-einvoice' ), [ 'debug_log' ] ],
 ];
-// 有右下通知與原位一行字的 YS CART：存檔成功只跳通知；沒存成跳通知並在表單內留一行紅字；密碼解不開寫在密碼欄下方。
+// 有右下通知與原位一行字的 YS CART：存檔成功只跳通知；沒存成跳通知並在表單內留一行紅字。
 $inline_feedback = YSGivemeAdmin::has_inline_feedback();
 $save_error      = $inline_feedback && null !== $notice && 'save_error' === $notice['type'] ? $notice['message'] : '';
-$password_error  = $inline_feedback ? YSGivemeAdmin::password_error() : '';
-$render_field = static function ( array $field ) use ( $settings, $password_error ): void {
+$render_field = static function ( array $field ) use ( $settings, $field_errors ): void {
 	$key = (string) ( $field['key'] ?? '' );
 	if ( '' === $key ) {
 		return;
@@ -56,7 +55,7 @@ $render_field = static function ( array $field ) use ( $settings, $password_erro
 	$control['attrs'] = $attrs;
 	// 舊模板只有視覺上的必填標記，這裡同樣不新增瀏覽器驗證。
 	$label = (string) ( $field['label'] ?? $key ) . ( ! empty( $field['required'] ) ? esc_html__( '（必填）', 'ys-cart-giveme-einvoice' ) : '' );
-	Field::open( [ 'label' => $label, 'for' => 'ys-ec-giveme-' . sanitize_html_class( $key ), 'hint' => (string) ( $field['description'] ?? '' ), 'error' => 'password' === $type ? $password_error : '', 'control' => $control ] );
+	Field::open( [ 'label' => $label, 'for' => 'ys-ec-giveme-' . sanitize_html_class( $key ), 'hint' => (string) ( $field['description'] ?? '' ), 'error' => $field_errors[ $key ] ?? '', 'control' => $control ] );
 	Field::close();
 };
 

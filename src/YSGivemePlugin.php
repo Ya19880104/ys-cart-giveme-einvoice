@@ -14,6 +14,7 @@ use YangSheep\Ecommerce\Invoice\YSInvoiceExactEffectProviderInterface;
 use YangSheep\GivemeEInvoice\Admin\YSGivemeAdmin;
 use YangSheep\GivemeEInvoice\Providers\YSGivemeAutoInvoiceProvider;
 use YangSheep\GivemeEInvoice\Providers\YSGivemeInvoiceProvider;
+use YangSheep\GivemeEInvoice\Support\YSGivemeSwitchCutover;
 
 final class YSGivemePlugin {
 
@@ -38,6 +39,9 @@ final class YSGivemePlugin {
 			add_filter( 'ys_ec_admin_kh_addon_routes', [ YSGivemeAdmin::class, 'khamba_routes' ] );
 			YSGivemeAdmin::register_admin_post_handlers();
 			add_action( 'admin_notices', [ $this, 'maybe_render_password_notice' ] );
+			// 較早的 YS CART 把發票供應商和金物流放在同一頁。
+			add_filter( 'ys_ec_invoice_providers', [ YSGivemeAdmin::class, 'describe_turned_off' ] );
+			add_filter( 'ys_ec_providers', [ YSGivemeAdmin::class, 'describe_turned_off' ] );
 			add_action( 'ys_ec_admin_order_detail_main_after_amounts', [ YSGivemeAdmin::class, 'render_order_note' ], 10, 2 );
 		}
 	}
@@ -74,7 +78,7 @@ final class YSGivemePlugin {
 	}
 
 	public function register_provider(): void {
-		if ( ! class_exists( '\YangSheep\Ecommerce\Invoice\YSInvoiceRegistry' ) ) {
+		if ( ! class_exists( '\YangSheep\Ecommerce\Invoice\YSInvoiceRegistry' ) || ! YSGivemeSwitchCutover::settle() ) {
 			return;
 		}
 
@@ -107,8 +111,13 @@ final class YSGivemePlugin {
 	}
 
 	public function maybe_render_password_notice(): void {
-		// 有原位提示的 YS CART 在設定頁的密碼欄下方說明，不另外在每個後台頁放提示框。
-		if ( ! is_admin() || ! current_user_can( 'manage_options' ) || YSGivemeAdmin::has_inline_feedback() ) {
+		if ( ! is_admin() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		// 有原位提示的 YS CART 只在總覽、發票設定、電子發票供應商頁各寫一行，不在每個後台頁放提示框。
+		if ( YSGivemeAdmin::has_inline_feedback() ) {
+			YSGivemeAdmin::render_page_notice();
 			return;
 		}
 
@@ -136,6 +145,6 @@ final class YSGivemePlugin {
 	}
 
 	public function get_version(): string {
-		return defined( 'YS_GIVEME_EINVOICE_VERSION' ) ? YS_GIVEME_EINVOICE_VERSION : '0.1.5';
+		return defined( 'YS_GIVEME_EINVOICE_VERSION' ) ? YS_GIVEME_EINVOICE_VERSION : '0.1.6';
 	}
 }
